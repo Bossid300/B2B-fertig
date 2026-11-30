@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Heart, Search, Users } from 'lucide-react';
+import { GripVertical, Heart, Search, Users } from 'lucide-react';
 
 const CREW_TABS = [
   { id: 'favorites', label: 'Favoriten', Icon: Heart },
@@ -219,6 +219,7 @@ export default function CrewTab({
                       <span 
                         className={`workspace-source-card__status workspace-source-card__status--${getStatusIndicator(profile, profileStatuses)}`} 
                       />
+                      <GripVertical className="workspace-source-card__drag-handle" size={16} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -262,6 +263,7 @@ export default function CrewTab({
                     <span>{profileCategory(profile)}</span>
                   </span>
                 </div>
+                <GripVertical className="workspace-source-card__drag-handle" size={16} aria-hidden="true" />
               </button>
             ))}
           </div>

@@ -68,6 +68,11 @@ export default function EventInfoBlock({
             <strong className="event-info__id-value">{eventId}</strong>
           </div>
         )}
+        {organizer && (
+          <div className="event-info__line">
+            <strong>Veranstalter:</strong> {organizer}
+          </div>
+        )}        
         <h2 className="event-info__title">
           {event.title || event.name || 'Event'}
         </h2>
@@ -75,12 +80,8 @@ export default function EventInfoBlock({
 
       {/* Mittlere Spalte: Veranstalter, Lokation, Adresse */}
       <div className="event-info__middle">
-        {organizer && (
-          <div className="event-info__line">
-            <strong>Veranstalter:</strong> {organizer}
-          </div>
-        )}
 
+{/*  
         {location && (
           <div className="event-info__line">
             <strong>Lokation:</strong> {location}
@@ -92,6 +93,7 @@ export default function EventInfoBlock({
             <strong>Adresse:</strong> {address}
           </div>
 )}
+*/}
       </div>
 
       {/* Rechte Spalte: KPI Bereich mit Datum */}

@@ -20,7 +20,7 @@ $stmt = $pdo->prepare("
 ");
 
 $stmt->execute([
-    ':owner_id' => $data['ownerId']
+    ':owner_id' => $data['ownerId'] ?? ''
 ]);
 
 $plans = $stmt->fetchAll(PDO::FETCH_ASSOC);

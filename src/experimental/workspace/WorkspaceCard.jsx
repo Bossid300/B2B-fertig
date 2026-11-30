@@ -1,3 +1,5 @@
+import { GripVertical } from 'lucide-react';
+
 function profileName(profile) {
   return profile.name || profile.display_name || profile.user_name || profile.project_name || 'Unbenanntes Profil';
 }
@@ -28,7 +30,7 @@ export default function WorkspaceCard({
       draggable
       onClick={onClick}
       onDragStart={onDragStart}
-      aria-label={`${profileName(profile)} auf der Arbeitsfläche`}
+      aria-label={`${profileName(profile)} auf der Arbeitsfläche, zum Verschieben ziehen`}
     >
       <div className="workspace-card__accent" />
       
@@ -45,6 +47,7 @@ export default function WorkspaceCard({
           ✕
         </button>
       )}
+      <GripVertical className="workspace-card__drag-handle" size={16} aria-hidden="true" />
       
       <div className="workspace-card__identity">
         {avatar ? (
@@ -77,7 +80,6 @@ export default function WorkspaceCard({
           <span className="workspace-card__event-value">{eventTitle}</span>
         </div>
       )}
-      <p className="workspace-card__drag-hint">Ziehen zum Verschieben</p>
     </article>
   );
 }

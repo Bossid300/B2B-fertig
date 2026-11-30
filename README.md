@@ -30,3 +30,19 @@ enough for the supported media limits (25 MB images, 50 MB documents, 100 MB aud
 The authenticated `api/media.php` endpoint lists the current user's uploaded media,
 accepts new uploads, and streams authorized downloads. Phase 1 does not migrate or
 modify profile and event media fields.
+
+## Privater Kalender
+
+Vor der Bereitstellung `api/migrations/002_create_private_calendar_entries.sql`
+auf die MariaDB-Datenbank anwenden. Der Filter „Privat“ benötigt eine gültige
+Anmeldung und verwaltet einen manuellen Eintrag pro Tag, Konto und Profil. Die API
+ermittelt Konto und Profil aus der Sitzung; private Einträge erscheinen nicht in den
+anderen Kalenderfiltern. Das Feld `source` hält manuelle Einträge von späteren
+automatisch erzeugten Einträgen getrennt; eine automatische Erzeugung ist noch
+nicht implementiert.
+
+Der Privat-Filter zeigt zusätzlich eigene Events und aktive Free Spots, unabhängig
+vom Standortfilter. Diese werden serverseitig anhand des Sitzungsprofils geladen;
+stornierte Free Spots werden nicht als Belegung angezeigt. Für diese Erweiterung
+ist keine neue Tabelle erforderlich; `api/privateCalendar.php` muss zusammen mit
+dem Frontend bereitgestellt werden.

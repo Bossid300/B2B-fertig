@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { eventService } from './services/eventService';
 import CreateFreeSpotForm from './components/CreateFreeSpotForm';
 import FreeSpotCard from './components/cards/FreeSpotCard';
@@ -8,12 +8,15 @@ import { getProfiles, saveCrewRequest } from './services/apiService';
 import PortfolioRouter from './components/portfolio/PortfolioRouter';
 import EventPromotionView from './components/EventPromotionView';
 import { geocodeAddress, distanceKm } from './services/geoService';
+import PrivateCalendarPanel from './components/PrivateCalendarPanel';
+import { PRIVATE_TYPES, privateCalendarService } from './services/privateCalendarService';
 
 const FILTERS = [
   { id: 'all', label: 'Alle', icon: '📅' },
   { id: 'events', label: 'Events', icon: '⚡' },
   { id: 'freeSpots', label: 'Free Spots', icon: '●' },
   { id: 'voting', label: 'Voting', icon: '〽' },
+  { id: 'private', label: 'Privat', icon: '🔒' },
 ];
 
 const WEEKDAYS = ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO'];
@@ -39,6 +42,10 @@ function sameDay(a, b) {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
+}
+
+function dateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function parseEventDate(value) {
@@ -178,6 +185,54 @@ export default function CalendarPage({
 
   const [selectedDate, setSelectedDate] = useState(today);
   const [activeFilter, setActiveFilter] = useState('all');
+  const [privateData, setPrivateData] = useState(null);
+  const [privateRetry, setPrivateRetry] = useState(0);
+  const detailPanelRef = useRef(null);
+
+  useEffect(() => {
+    if (activeFilter !== 'private' || isGuest || !currentProfileId) return undefined;
+    const controller = new AbortController();
+    const loadPrivateEntries = async () => {
+      setPrivateData({ profileId: currentProfileId, status: 'loading', entries: [] });
+      try {
+        const result = await privateCalendarService.list(currentProfileId, controller.signal);
+        if (!controller.signal.aborted) {
+          setPrivateData({
+            profileId: currentProfileId,
+            status: 'ready',
+            entries: result.entries,
+            events: result.events,
+            freeSpots: result.freeSpots,
+          });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setPrivateData({ profileId: currentProfileId, status: 'error', entries: [], error: error.message });
+        }
+      }
+    };
+    loadPrivateEntries();
+    return () => controller.abort();
+  }, [activeFilter, currentProfileId, isGuest, privateRetry]);
+
+  const privateReady = activeFilter === 'private' && !isGuest &&
+    privateData?.profileId === currentProfileId && privateData.status === 'ready';
+  const privateEntries = privateReady ? privateData.entries : [];
+  const privateEvents = privateReady ? privateData.events : [];
+  const privateFreeSpots = privateReady ? privateData.freeSpots : [];
+  const selectedPrivateEntry = privateEntries.find((entry) => entry.date === dateKey(selectedDate));
+  const selectedPrivateEvents = privateEvents.filter((event) => event.event_date === dateKey(selectedDate));
+  const selectedPrivateFreeSpots = privateFreeSpots.filter((spot) => spot.spot_date === dateKey(selectedDate));
+
+  const updatePrivateEntry = (date, entry) => {
+    setPrivateData((previous) => {
+      if (!previous || previous.profileId !== currentProfileId) return previous;
+      return {
+        ...previous,
+        entries: [...previous.entries.filter((item) => item.date !== date), ...(entry ? [entry] : [])],
+      };
+    });
+  };
 
   const [searchRadius, setSearchRadius] = useState(500);
   const [baseLocation, setBaseLocation] = useState('Braunau');
@@ -231,6 +286,9 @@ export default function CalendarPage({
 
   const selectDate = (date) => {
     setSelectedDate(date);
+    if (activeFilter === 'private' && window.innerWidth < 1280) {
+      detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 
     if (
       date.getMonth() !== currentMonth.getMonth() ||
@@ -468,6 +526,7 @@ export default function CalendarPage({
             <button
               key={filter.id}
               onClick={() => setActiveFilter(filter.id)}
+              aria-pressed={activeFilter === filter.id}
               className={`
                 whitespace-nowrap
                 px-4 sm:px-6
@@ -755,6 +814,10 @@ export default function CalendarPage({
               {calendarDays.map(({ date, currentMonth: isCurrent }, index) => {
                 const selected = sameDay(date, selectedDate);
                 const isToday = sameDay(date, today);
+                const privateEntry = privateEntries.find((entry) => entry.date === dateKey(date));
+                const privateType = privateEntry && PRIVATE_TYPES[privateEntry.type];
+                const dayPrivateEvents = privateEvents.filter((event) => event.event_date === dateKey(date));
+                const dayPrivateFreeSpots = privateFreeSpots.filter((spot) => spot.spot_date === dateKey(date));
                 const dayEvents =
                   activeFilter === 'all' ||
                   activeFilter === 'events'
@@ -942,6 +1005,29 @@ export default function CalendarPage({
                       </div>
                     )}
 
+                    {privateType && (
+                      <div className="mt-2 truncate text-[10px] text-purple-300 sm:text-xs">
+                        {privateType.icon} {privateType.label}
+                      </div>
+                    )}
+
+                    {dayPrivateEvents.slice(0, 3).map((event) => (
+                      <div key={`private-event-${event.id}`} className="mt-1 truncate text-[10px] text-cyan-300 sm:text-xs">
+                        📌 Event: {event.title}
+                      </div>
+                    ))}
+                    {dayPrivateEvents.length > 3 && (
+                      <div className="text-[10px] text-cyan-300">+{dayPrivateEvents.length - 3} Events</div>
+                    )}
+                    {dayPrivateFreeSpots.slice(0, 3).map((spot) => (
+                      <div key={`private-spot-${spot.id}`} className="mt-1 truncate text-[10px] text-pink-300 sm:text-xs">
+                        ⭐ Free Spot: {spot.title}
+                      </div>
+                    ))}
+                    {dayPrivateFreeSpots.length > 3 && (
+                      <div className="text-[10px] text-pink-300">+{dayPrivateFreeSpots.length - 3} Free Spots</div>
+                    )}
+
                   </button>
                 );
               })}
@@ -953,7 +1039,7 @@ export default function CalendarPage({
 
 
           {/* DETAIL PANEL */}
-          <aside className="
+          <aside ref={detailPanelRef} className="
             bg-[#07101f]
             border border-slate-800
             rounded-2xl
@@ -1035,6 +1121,44 @@ export default function CalendarPage({
               </button>
 
             </div>
+            {activeFilter === 'private' ? (
+              privateData?.profileId !== currentProfileId || privateData?.status === 'loading' ? (
+                <p className="text-sm text-slate-400" role="status">Private Einträge werden geladen …</p>
+              ) : privateData?.status === 'error' ? (
+                <div>
+                  <p role="alert" className="text-sm text-red-400">{privateData.error || 'Private Einträge konnten nicht geladen werden.'}</p>
+                  <button onClick={() => setPrivateRetry((value) => value + 1)} className="mt-3 rounded-xl border border-slate-700 px-4 py-2">
+                    Erneut versuchen
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {(selectedPrivateEvents.length > 0 || selectedPrivateFreeSpots.length > 0) && (
+                    <div className="space-y-2">
+                      <h4 className="font-bold">Eigene Belegungen</h4>
+                      {selectedPrivateEvents.map((event) => (
+                        <div key={`event-${event.id}`} className="rounded-xl border border-cyan-500/30 p-3 text-sm text-cyan-300">
+                          📌 Event: {event.title}
+                        </div>
+                      ))}
+                      {selectedPrivateFreeSpots.map((spot) => (
+                        <div key={`spot-${spot.id}`} className="rounded-xl border border-pink-500/30 p-3 text-sm text-pink-300">
+                          ⭐ Free Spot: {spot.title}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <PrivateCalendarPanel
+                    key={`${dateKey(selectedDate)}-${selectedPrivateEntry?.type || 'new'}`}
+                    date={dateKey(selectedDate)}
+                    entry={selectedPrivateEntry}
+                    profileId={currentProfileId}
+                    onChange={updatePrivateEntry}
+                  />
+                </div>
+              )
+            ) : (
+              <>
             {/* TAGESINHALT */}
             {selectedDayEvents.length > 0 ? (
 
@@ -1208,6 +1332,8 @@ export default function CalendarPage({
 
               </div>
             </div>
+              </>
+            )}
               </>
             )}
           </aside>

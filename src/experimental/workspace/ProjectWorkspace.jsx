@@ -14,7 +14,6 @@ import WorkspaceCanvas from './WorkspaceCanvas.jsx';
 import WorkspaceDetailsPanel from './components/WorkspaceDetailsPanel.jsx';
 import EventInfoBlock from './components/EventInfoBlock.jsx';
 import WorkspaceTabContainer from './WorkspaceTabContainer.jsx';
-import PortfolioRouter from '../../components/portfolio/PortfolioRouter.jsx';
 import SheetRouter from '../../components/sheets/SheetRouter.jsx';
 import CreateEventForm from '../../CreateEventForm.jsx';
 import EventPromotion from '../../EventPromotion.jsx';
@@ -22,6 +21,8 @@ import './workspace.css';
 import CommunityChat from '../../CommunityChat.jsx';
 import BudgetPlanner from '../../components/BudgetPlanner.jsx';
 
+
+import PortfolioRouter from '../../components/portfolio/PortfolioRouter.jsx';
 import UserProfile from '../../UserProfile.jsx';
 import LocationProfile from '../../LocationProfile.jsx';
 import VerleiherProfile from '../../VerleiherProfile.jsx';
@@ -176,6 +177,20 @@ function getDrawerStatusIndicator(profiles, profileStatuses) {
 
 
 
+const isEventAccessibleBy = (event, profileId) => {
+  if (!profileId) return false;
+  const id = String(profileId);
+  return (
+    String(event.ownerId || event.owner_id) === id ||
+    (Array.isArray(event.crewIds) && event.crewIds.some((crewId) => String(crewId) === id))
+  );
+};
+
+const filterWorkspaceEvents = (eventList = []) => {
+  const profileId = localStorage.getItem('gigsda_profile_id');
+  return eventList.filter((event) => isEventAccessibleBy(event, profileId));
+};
+
 export default function ProjectWorkspace({
   onOpenProfile,
   onOpenPortfolio
@@ -196,10 +211,15 @@ export default function ProjectWorkspace({
   const [openEventCreation, setOpenEventCreation] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
   const [activeTab, setActiveTab] = useState('events');
+  const [hasCommunicationUnread, setHasCommunicationUnread] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [promotionEventId, setPromotionEventId] = useState(null);
   const [promotionCheckTarget, setPromotionCheckTarget] = useState(null);
   const [promotionPreviewTarget, setPromotionPreviewTarget] = useState(null);
-
+  const [selectedDocument, setSelectedDocument] = useState(null);
+  const [tableDocuments, setTableDocuments] = useState([]);
+  
   useEffect(() => {
     // Höre auf Änderungen in localStorage (für externe Updates)
     const handleStorageChange = () => {
@@ -225,12 +245,9 @@ export default function ProjectWorkspace({
 
         if (cancelled) return;
         setProfiles(publicProfiles.map(parseProfile));
-        const myEvents = eventList.filter(event =>
-            String(event.ownerId || event.owner_id) === String(profileId)
-        );
+        const myEvents = filterWorkspaceEvents(eventList);
 
         setEvents(myEvents);
-        // setEvents(eventList);
         setFavoriteIds(favorites.map((item) => String(item.favorite_profile_id)));
         setRequests(requestsList);
       } catch (error) {
@@ -500,10 +517,7 @@ export default function ProjectWorkspace({
               )
           );
           const eventList = await getEvents();
-          setEvents(eventList.filter(event =>
-              String(event.ownerId || event.owner_id) ===
-              String(localStorage.getItem('gigsda_profile_id'))
-          ));
+          setEvents(filterWorkspaceEvents(eventList));
           alert(
               `${profile.name} als nicht benötigt markiert`
           );
@@ -597,10 +611,7 @@ export default function ProjectWorkspace({
           ...current
       ]);
       const eventList = await getEvents();
-      setEvents(eventList.filter(event =>
-          String(event.ownerId || event.owner_id) ===
-          String(localStorage.getItem('gigsda_profile_id'))
-      ));
+      setEvents(filterWorkspaceEvents(eventList));
 
       alert(`Anfrage an ${profile.name} gesendet`);
   };
@@ -634,10 +645,7 @@ export default function ProjectWorkspace({
           )
       );
       const eventList = await getEvents();
-      setEvents(eventList.filter(event =>
-          String(event.ownerId || event.owner_id) ===
-          String(localStorage.getItem('gigsda_profile_id'))
-      ));
+      setEvents(filterWorkspaceEvents(eventList));
       alert(
           `Anfrage an ${profile.name} zurückgezogen`
       );
@@ -645,7 +653,9 @@ export default function ProjectWorkspace({
 
 
   return (
-    <div className="workspace-app mt-2">
+    <div
+      className={`workspace-app mt-2${leftCollapsed ? ' is-left-collapsed' : ''}${rightCollapsed ? ' is-right-collapsed' : ''}`}
+    >
       <WorkspaceTabContainer
         events={events}
         loading={loading}
@@ -661,35 +671,240 @@ export default function ProjectWorkspace({
         activeTab={activeTab}
         onTabChange={handleTabChange}
         promotionCheckRef={setPromotionCheckTarget}
+        selectedDocument={selectedDocument}
+        setSelectedDocument={setSelectedDocument}
+        hasCommunicationUnread={hasCommunicationUnread}
+        collapsed={leftCollapsed}
+        onToggleCollapse={() => setLeftCollapsed((value) => !value)}
       />
       <div className="workspace-main">
         <header className="workspace-header">
           <EventInfoBlock event={activeEvent} crew={crew} profiles={profiles} requests={requests} />
         </header>
         <div className="workspace-workbench">
-          {activeTab === 'communication' && (
-              <CommunityChat />
+          <button
+            type="button"
+            className="workspace-collapse-toggle workspace-collapse-toggle--right"
+            aria-expanded={!rightCollapsed}
+            aria-label={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
+            title={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
+            onClick={() => setRightCollapsed((value) => !value)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={rightCollapsed ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
+            </svg>
+          </button>
+          {activeEvent && (
+            <div
+              className="workspace-communication"
+              style={{ display: activeTab === 'communication' ? undefined : 'none' }}
+            >
+              <CommunityChat
+                isVisible={activeTab === 'communication'}
+                onUnreadChange={setHasCommunicationUnread}
+              />
+            </div>
           )}
           {activeTab === 'budget' && (
               <BudgetPlanner />
           )}
-          {['crew', 'documents', 'events'].includes(activeTab) && (
+          {activeTab === 'documents' && (
+            <div
+              className="workspace-canvas"
+              style={{
+                  position: 'relative',
+                  padding: '24px',
+                  minHeight: '100%'
+              }}
+              onDragOver={(event) => {
+                  event.preventDefault();
+              }}
+              onDrop={(event) => {
+
+              event.preventDefault();
+                const tableDocumentId =
+                  event.dataTransfer.getData(
+                    'application/x-table-document'
+                );
+
+            if (tableDocumentId) {
+                const rect =
+                  event.currentTarget.getBoundingClientRect();
+                const x =
+                  event.clientX - rect.left;
+                const y =
+                  event.clientY - rect.top;
+                setTableDocuments(current =>
+                  current.map(doc =>
+                    String(doc.id) === String(tableDocumentId)
+                      ? {
+                          ...doc,
+                          x,
+                          y
+                      }
+                      : doc
+                  )
+                );
+                return;
+            }
+            const workspaceData =
+                event.dataTransfer.getData(
+                    'application/x-gigsda-workspace'
+                );
+            if (!workspaceData) {
+                return;
+            }
+            const payload =
+                JSON.parse(workspaceData);
+            const rect =
+                event.currentTarget.getBoundingClientRect();
+            const x =
+                event.clientX - rect.left;
+            const y =
+                event.clientY - rect.top;
+
+            if (payload.type === 'document') {
+              setTableDocuments(current => {
+
+                const exists =
+                  current.some(
+                    doc => doc.id === payload.document.id
+                  );
+                if (exists) {
+                  return current;
+                }
+                return [
+                  ...current,
+                  {
+                    ...payload.document,
+                    x,
+                    y
+                  }
+                ];
+            });
+          }
+        }}
+        >
+        {tableDocuments.length === 0 ? (
+<div
+    className="workspace-canvas"
+    style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
+    }}
+  >
+  <div
+      style={{
+          width: '640px',
+          padding: '32px',
+          border: '1px solid #1e3a5f',
+          borderRadius: '18px',
+          background: 'rgba(8,21,39,.85)',
+          textAlign: 'center',
+          boxShadow:
+              '0 0 30px rgba(0,0,0,.35)'
+      }}
+  >
+        <div
+          style={{
+              fontSize: '48px',
+              marginBottom: '20px'
+          }}
+        >
+            📄
+        </div>
+
+        <h2>Dokumente</h2>
+
+        <p>
+            Dokumentenverwaltung befindet sich in Vorbereitung.
+        </p>
+
+        <br />
+
+        <p>Geplante Funktionen:</p>
+
+        <p>• Dokumentenablage pro Event</p>
+        <p>• Rechnungsverwaltung</p>
+        <p>• KI-gestützte Belegerkennung</p>
+        <p>• Budget-Verknüpfung</p>
+    </div>
+</div>
+        ) : (
+          tableDocuments.map(doc => (
+            <div
+                key={doc.id}
+                className="workspace-document-card"
+                draggable
+                onClick={() => setSelectedDocument(doc)}
+                onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move';
+
+                    event.dataTransfer.setData(
+                        'application/x-table-document',
+                        String(doc.id)
+                    );
+                }}
+                style={{
+                    position: 'absolute',
+                    left: `${doc.x}px`,
+                    top: `${doc.y}px`
+                }}
+            >
+                <button
+                    type="button"
+                    onClick={(event) => {
+                        event.stopPropagation();
+
+                        setTableDocuments(current =>
+                            current.filter(
+                                item => item.id !== doc.id
+                            )
+                        );
+                    }}
+                    style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        width: '20px',
+                        height: '20px',
+                        border: 'none',
+                        borderRadius: '50%',
+                        cursor: 'pointer',
+                        zIndex: 10
+                    }}
+                >
+                    ×
+                </button>
+
+                <strong>{doc.name}</strong>
+
+                <div>{doc.category}</div>
+
+                <div>{doc.size}</div>
+            </div>
+          ))
+        )}
+    </div>
+)}
+          {['crew', 'events'].includes(activeTab) && (
               <WorkspaceCanvas
-                  activeEvent={activeEvent}
-                  profiles={profiles}
-                  requests={requests}
-                  selectedCardId={selectedCardId}
-                  profileStatuses={profileStatuses}
-                  onProfileSelect={(profile, cardId) => {
-                      setSelectedProfile(profile);
-                      setSelectedCardId(cardId);
-                  }}
-                  onRequest={handleRequest}
-                  onWithdrawRequest={handleWithdrawRequest}
-                  onAddToCrew={handleAddToCrew}
-                  onNotNeeded={handleNotNeeded}
-                  onEventOpen={handleEventOpen}
-                  hidden={activeTab === 'promotion'}
+                activeEvent={activeEvent}
+                profiles={profiles}
+                requests={requests}
+                selectedCardId={selectedCardId}
+                profileStatuses={profileStatuses}
+                onProfileSelect={(profile, cardId) => {
+                    setSelectedProfile(profile);
+                    setSelectedCardId(cardId);
+                }}
+                onRequest={handleRequest}
+                onWithdrawRequest={handleWithdrawRequest}
+                onAddToCrew={handleAddToCrew}
+                onNotNeeded={handleNotNeeded}
+                onEventOpen={handleEventOpen}
+                hidden={activeTab === 'promotion'}
               />
           )}
           {activeEvent && String(activeEvent.id) === String(promotionEventId) && (
@@ -706,7 +921,9 @@ export default function ProjectWorkspace({
             </div>
           )}
           {activeTab !== 'promotion' && (
-            <WorkspaceDetailsPanel 
+            <WorkspaceDetailsPanel
+                selectedDocument={selectedDocument}
+                activeTab={activeTab}
               profile={selectedProfile} 
               event={activeEvent}
               workspaceStatus={
@@ -866,7 +1083,7 @@ export default function ProjectWorkspace({
               onCreateEvent={(newEvent) => {
                 handleEventCreationClose();
                 // Reload events
-                getEvents().then(data => setEvents(data || [])).catch(() => {});
+                getEvents().then(data => setEvents(filterWorkspaceEvents(data))).catch(() => {});
               }}
             />
           </div>

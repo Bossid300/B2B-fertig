@@ -34,7 +34,9 @@ export default function WorkspaceDetailsPanel({
   onPortfolioOpen,
   onProfileOpen,
   showEventPreview = false,
-  allProfiles = [] 
+  allProfiles = [],
+  selectedDocument,
+  activeTab,
 }) {
 
   const ACTIONS = ['DETAILS', 'SHEET', 'PORTFOLIO', 'CHAT'];
@@ -48,7 +50,44 @@ export default function WorkspaceDetailsPanel({
       ACTIONS.push('IN CREW');
       ACTIONS.push('NICHT BENÖTIGT');
   }
+  if (
+      activeTab === 'documents' &&
+      selectedDocument
+  ) {
+  return (
+    <aside
+        className="workspace-details"
+        aria-label="Dokumentdetails"
+      >
+      <header className="workspace-details__header">
+          <div>
+              <p className="workspace-details__eyebrow">
+                  DOKUMENT
+              </p>
+              <h2>{selectedDocument.name}</h2>
+          </div>
+      </header>
+      <div className="workspace-details__content">
 
+          <div className="workspace-details__info-row">
+              <label>Kategorie</label>
+              <span>{selectedDocument.category}</span>
+          </div>
+
+          <div className="workspace-details__info-row">
+              <label>Größe</label>
+              <span>{selectedDocument.size}</span>
+          </div>
+
+          <div className="workspace-details__info-row">
+              <label>Datum</label>
+              <span>{selectedDocument.uploadedAt}</span>
+          </div>
+
+      </div>
+    </aside>
+    );
+  }
   // FALLBACK: Wenn kein Profil und kein Event: leer
   if (!profile && !event) {
     return (
@@ -279,6 +318,7 @@ export default function WorkspaceDetailsPanel({
             </section>
           )}
           <div className="workspace-details__event-info">
+{/*  
             <div className="workspace-details__info-row">
               <label>Datum</label>
               <span>{eventDate}</span>
@@ -292,17 +332,20 @@ export default function WorkspaceDetailsPanel({
               <span>{eventOwner}</span>
             </div>
             <div className="workspace-details__info-row">
-              <label>Status</label>
-              <span>{eventStatus}</span>
-            </div>
-            <div className="workspace-details__info-row">
               <label>Crew</label>
               <span>{eventCrew}</span>
             </div>
+*/}
+
             <div className="workspace-details__info-section">
               <label>Beschreibung</label>
               <p className="workspace-details__description">{eventDescription}</p>
             </div>
+            <div className="workspace-details__info-row">
+              <label>Status</label>
+              <span>{eventStatus}</span>
+            </div>
+
           </div>
 
           <div className="workspace-details__actions">

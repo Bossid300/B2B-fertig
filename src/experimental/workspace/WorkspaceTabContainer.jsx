@@ -18,11 +18,16 @@ export default function WorkspaceTabContainer({
   onCreateEvent,
   activeTab,
   onTabChange,
-  promotionCheckRef
+  promotionCheckRef,
+  selectedDocument,
+  setSelectedDocument,
+  hasCommunicationUnread = false,
+  collapsed = false,
+  onToggleCollapse,
 }) {
   // Tabs sind immer sichtbar, aber nur Events sind vor der Eventöffnung aktiv
   const availableTabs = [
-    { id: 'events', label: 'Events', alwaysVisible: true },
+    { id: 'events', label: 'Meine Events', alwaysVisible: true },
     { id: 'promotion', label: 'Promotion', alwaysVisible: activeEvent },
     { id: 'crew', label: 'Crew', alwaysVisible: activeEvent },
     { id: 'communication', label: 'Kommunikation', alwaysVisible: activeEvent },
@@ -47,6 +52,18 @@ export default function WorkspaceTabContainer({
 
   return (
     <div className="workspace-tab-container">
+      <button
+        type="button"
+        className="workspace-collapse-toggle workspace-collapse-toggle--left"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? 'Menü einblenden' : 'Menü ausblenden'}
+        title={collapsed ? 'Menü einblenden' : 'Menü ausblenden'}
+        onClick={onToggleCollapse}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={collapsed ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'} />
+        </svg>
+      </button>
       <div className="workspace-tabs-header">
         {visibleTabs.map((tab) => (
           <button
@@ -60,6 +77,9 @@ export default function WorkspaceTabContainer({
                 <span
                     className={`workspace-tab-indicator workspace-tab-indicator--${crewIndicator}`}
                 />
+            )}
+            {tab.id === 'communication' && hasCommunicationUnread && (
+                <span className="workspace-tab-indicator workspace-tab-indicator--unread" />
             )}
           </button>
         ))}
@@ -97,7 +117,10 @@ export default function WorkspaceTabContainer({
         )}
 
         {activeTab === 'documents' && activeEvent && (
-          <DocumentsTab />
+          <DocumentsTab
+              selectedDocument={selectedDocument}
+              setSelectedDocument={setSelectedDocument}
+          />
         )}
       </div>
     </div>

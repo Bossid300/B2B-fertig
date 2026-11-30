@@ -226,6 +226,12 @@
   min-width: 0;
 }
 
+.workspace-source-card__drag-handle {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  color: #64748b;
+}
+
 .workspace-source-card__status {
   flex: 0 0 auto;
   width: 10px;
@@ -625,6 +631,16 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  padding-right: 20px;
+}
+
+.workspace-card:has(.workspace-card__delete) .workspace-card__identity {
+  padding-right: 48px;
+}
+
+.workspace-card__identity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .workspace-card__avatar {
@@ -692,10 +708,15 @@
   white-space: nowrap;
 }
 
-.workspace-card__drag-hint {
-  margin: 8px 0 0;
+.workspace-card__drag-handle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
   color: #64748b;
-  font-size: 10px;
+}
+
+.workspace-card__delete + .workspace-card__drag-handle {
+  right: 42px;
 }
 
 .workspace-card__delete {
@@ -734,6 +755,84 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+/* Chat nimmt den gesamten Mittelbereich; Event Details behält rechts feste Breite */
+.workspace-communication {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Zuklappen von linkem und rechtem Bereich (auf jeder Bildschirmgröße); zugeklappt bleibt eine schmale Leiste mit dem Symbol */
+.workspace-workbench {
+  position: relative;
+}
+
+.workspace-collapse-toggle {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--workspace-border);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #67e8f9;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.workspace-collapse-toggle:hover {
+  border-color: rgba(103, 232, 249, 0.5);
+  background: rgba(103, 232, 249, 0.12);
+}
+
+.workspace-collapse-toggle--left {
+  top: 7px;
+  right: 8px;
+}
+
+.workspace-collapse-toggle--right {
+  top: 19px;
+  right: 12px;
+}
+
+.workspace-tab-container {
+  position: relative;
+  transition: flex-basis 180ms ease, width 180ms ease;
+}
+
+.workspace-app .workspace-details__header {
+  padding-right: 56px;
+}
+
+.workspace-app.is-left-collapsed .workspace-tab-container {
+  flex-basis: 44px;
+  width: 44px;
+}
+
+.workspace-app.is-left-collapsed .workspace-tab-container > :not(.workspace-collapse-toggle) {
+  display: none;
+}
+
+.workspace-app.is-left-collapsed .workspace-collapse-toggle--left {
+  right: 7px;
+}
+
+.workspace-app.is-right-collapsed .workspace-details {
+  flex-basis: 44px;
+  width: 44px;
+}
+
+.workspace-app.is-right-collapsed .workspace-details > * {
+  display: none;
+}
+
+.workspace-app.is-right-collapsed .workspace-collapse-toggle--right {
+  right: 7px;
 }
 
 .workspace-details {
@@ -1147,16 +1246,17 @@
 }
 
 .workspace-event-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 10px 36px 10px 12px;
   border: 1px solid var(--workspace-border);
   border-radius: 7px;
   background: rgba(17, 24, 39, 0.5);
   color: #e2e8f0;
   text-align: left;
-  cursor: pointer;
+  cursor: grab;
   transition: all 150ms ease;
   font-family: inherit;
   font-size: 12px;
@@ -1167,6 +1267,17 @@
   border-color: rgba(103, 232, 249, 0.3);
   background: rgba(17, 24, 39, 0.8);
   box-shadow: 0 0 12px rgba(103, 232, 249, 0.1);
+}
+
+.workspace-event-card:active {
+  cursor: grabbing;
+}
+
+.workspace-event-card__drag-handle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: #64748b;
 }
 
 .workspace-event-card__title {
@@ -1585,6 +1696,16 @@
 
 .workspace-tab-indicator--yellow {
     background: #f59e0b;
+}
+
+.workspace-tab-indicator--unread {
+    background: #fbbf24;
+    box-shadow: 0 0 12px rgba(251, 191, 36, 0.8);
+    animation: workspace-unread-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes workspace-unread-pulse {
+    50% { opacity: 0.5; }
 }
 .workspace-tabs-header {
   display: flex;
@@ -2211,5 +2332,28 @@
   flex-direction: column !important;
 }
 
+.workspace-document-card {
+    min-width: 220px;
+    max-width: 260px;
 
+    padding: 16px;
+
+    border: 1px solid rgba(103,232,249,.15);
+    border-radius: 14px;
+
+    background: rgba(8,21,39,.9);
+
+    box-shadow:
+        0 8px 24px rgba(0,0,0,.25);
+}
+
+.workspace-document-card strong {
+    display:block;
+    margin-bottom:8px;
+}
+
+.workspace-document-card div {
+    color:#67e8f9;
+    font-size:12px;
+}
 

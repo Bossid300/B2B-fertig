@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, ChevronDown } from 'lucide-react';
+import { Plus, ChevronDown, GripVertical } from 'lucide-react';
 
 export default function EventsTab({
   events = [],
@@ -130,6 +130,7 @@ export default function EventsTab({
                         }));
                       }}
                     >
+                      <GripVertical className="workspace-event-card__drag-handle" size={16} aria-hidden="true" />
                       <div className="workspace-event-card__title">{event.title || 'Unbenanntes Event'}</div>
                       <div className="workspace-event-card__date">
                         {event.date ? new Date(event.date).toLocaleDateString('de-DE') : 'Kein Datum'}
