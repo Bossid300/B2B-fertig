@@ -3,6 +3,7 @@ import { saveFavorite, deleteFavorite} from '../../../services/apiService';
 import { eventService } from '../../../services/eventService';
 import { saveCrewRequest} from '../../../services/apiService';
 import ReportContentLink from '../../ReportContentLink';
+import { googleMapsUrl } from '../../maps/googleMapsUrl';
 
 export default function PortfolioActionBar({
     profile,
@@ -249,7 +250,7 @@ const manageBtn =
 
       {profile?.lat && profile?.lng && (
         <a
-          href={`https://www.google.com/maps?q=${profile.lat},${profile.lng}`}
+          href={googleMapsUrl(profile.lat, profile.lng)}
           target="_blank"
           rel="noopener noreferrer"
           className={primaryBtn}

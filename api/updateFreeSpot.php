@@ -10,6 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once 'db.php';
+require_once 'freeSpotFields.php';
 
 $data = json_decode(
     file_get_contents('php://input'),
@@ -45,6 +46,11 @@ if (!$id || !$ownerId || !$title || !$spotDate) {
 }
 
 try {
+    $optionalFields = freeSpotOptionalFields($data);
+    $optionalUpdates = '';
+    foreach ($optionalFields as $field => $value) {
+        $optionalUpdates .= ", $field = :$field";
+    }
 
     $sql = "
         UPDATE free_spots
@@ -57,7 +63,8 @@ try {
             location = :location,
             city = :city,
             region = :region,
-            category = :category,
+            category = :category
+            $optionalUpdates,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = :id
           AND owner_id = :owner_id
@@ -66,7 +73,7 @@ try {
 
     $stmt = $pdo->prepare($sql);
 
-    $stmt->execute([
+    $params = [
         ':id' => $id,
         ':owner_id' => $ownerId,
         ':title' => $title,
@@ -78,13 +85,20 @@ try {
         ':city' => $city ?: null,
         ':region' => $region ?: null,
         ':category' => $category ?: null
-    ]);
+    ];
+    foreach ($optionalFields as $field => $value) {
+        $params[":$field"] = $value;
+    }
+    $stmt->execute($params);
 
     echo json_encode([
         'success' => true,
         'id' => $id
     ], JSON_UNESCAPED_UNICODE);
 
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
 } catch (Throwable $e) {
 
     http_response_code(500);

@@ -10,6 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once 'db.php';
+require_once 'freeSpotFields.php';
 
 $data = json_decode(file_get_contents('php://input'), true);
 
@@ -31,8 +32,6 @@ $location    = trim($data['location'] ?? '');
 $city        = trim($data['city'] ?? '');
 $region      = trim($data['region'] ?? '');
 $category    = trim($data['category'] ?? '');
-$lat         = $data['lat'] ?? null;
-$lng         = $data['lng'] ?? null;
 
 if (!$ownerId || !$title || !$spotDate) {
     echo json_encode([
@@ -43,6 +42,7 @@ if (!$ownerId || !$title || !$spotDate) {
 }
 
 try {
+    $optionalFields = freeSpotOptionalFields($data);
 
     $sql = "
         INSERT INTO free_spots
@@ -55,10 +55,14 @@ try {
             time_to,
             location,
             city,
+            street,
+            plz,
             region,
             lat,
             lng,
             category,
+            budget_type, budget_min, budget_max, duration_info, capacity,
+            tech_status, tech_notes, booking_contact_user_id,
             status
         )
         VALUES
@@ -71,10 +75,14 @@ try {
             :time_to,
             :location,
             :city,
+            :street,
+            :plz,
             :region,
             :lat,
             :lng,
             :category,
+            :budget_type, :budget_min, :budget_max, :duration_info, :capacity,
+            :tech_status, :tech_notes, :booking_contact_user_id,
             'active'
         )
     ";
@@ -90,10 +98,20 @@ try {
         ':time_to'      => $timeTo,
         ':location'     => $location ?: null,
         ':city'         => $city ?: null,
+        ':street'       => $optionalFields['street'] ?? null,
+        ':plz'          => $optionalFields['plz'] ?? null,
         ':region'       => $region ?: null,
-        ':lat'          => $lat ?: null,
-        ':lng'          => $lng ?: null,
-        ':category'     => $category ?: null
+        ':lat'          => $optionalFields['lat'] ?? null,
+        ':lng'          => $optionalFields['lng'] ?? null,
+        ':category'     => $category ?: null,
+        ':budget_type' => $optionalFields['budget_type'] ?? null,
+        ':budget_min' => $optionalFields['budget_min'] ?? null,
+        ':budget_max' => $optionalFields['budget_max'] ?? null,
+        ':duration_info' => $optionalFields['duration_info'] ?? null,
+        ':capacity' => $optionalFields['capacity'] ?? null,
+        ':tech_status' => $optionalFields['tech_status'] ?? null,
+        ':tech_notes' => $optionalFields['tech_notes'] ?? null,
+        ':booking_contact_user_id' => $optionalFields['booking_contact_user_id'] ?? null
     ]);
 
     echo json_encode([
@@ -101,6 +119,9 @@ try {
         'id' => (int)$pdo->lastInsertId()
     ]);
 
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode(['success' => false, 'error' => $e->getMessage()]);
 } catch (Throwable $e) {
 
     http_response_code(500);

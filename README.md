@@ -46,3 +46,17 @@ vom Standortfilter. Diese werden serverseitig anhand des Sitzungsprofils geladen
 stornierte Free Spots werden nicht als Belegung angezeigt. Für diese Erweiterung
 ist keine neue Tabelle erforderlich; `api/privateCalendar.php` muss zusammen mit
 dem Frontend bereitgestellt werden.
+
+## Free-Spot-Buchungsdetails
+
+Vor der Bereitstellung `api/migrations/003_extend_free_spots.sql` auf die bestehende
+MariaDB-Datenbank anwenden und die Free-Spot-API einschließlich `freeSpotFields.php`
+aktualisieren. Die neuen Felder sind optional; ältere Einträge behalten leere Angaben.
+Festbeträge stehen in `budget_min`, Budgetspannen in `budget_min` und `budget_max`
+(EUR). `booking_contact_user_id` wird für eine spätere Anfrageerweiterung mitgeführt;
+die bestehende Anfrage geht weiterhin an das Eigentümerprofil.
+
+Für die bearbeitbare Free-Spot-Adresse zusätzlich
+`api/migrations/004_extend_free_spot_address.sql` anwenden. Straße und Hausnummer,
+PLZ und Ort werden bei Änderungen gemeinsam über die bestehende Google-Geocodierung
+aufgelöst; die neuen Koordinaten werden gespeichert. Alte Ortsangaben bleiben erhalten.

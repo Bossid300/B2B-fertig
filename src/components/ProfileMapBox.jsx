@@ -1,5 +1,6 @@
 
 import ProfileMap from './maps/ProfileMap';
+import { googleMapsUrl } from './maps/googleMapsUrl';
      
      
 export default function ProfileMapBox({ profile }) {
@@ -33,7 +34,7 @@ export default function ProfileMapBox({ profile }) {
         </div>
 
         <a
-          href={`https://www.google.com/maps?q=${profile?.lat},${profile?.lng}`}
+          href={googleMapsUrl(profile?.lat, profile?.lng)}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-4 inline-block bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-xl"

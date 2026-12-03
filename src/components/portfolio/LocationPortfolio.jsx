@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import GigsdaPass from "../GigsdaPass";
 import { eventService } from '../../services/eventService';
 import GoogleMapsConsent from '../maps/GoogleMapsConsent';
+import { googleMapsUrl } from '../maps/googleMapsUrl';
 import PortfolioActionBar from './shared/PortfolioActionBar';
 import LocationSheet from '../sheets/LocationSheet';
 import SheetRouter from '../sheets/SheetRouter';
@@ -485,7 +486,7 @@ export default function LocationPortfolio({
               <div className="flex flex-wrap gap-3 pt-2">
                 {profile?.lat && profile?.lng && (
                   <a
-                    href={`https://www.google.com/maps?q=${profile.lat},${profile.lng}`}
+                    href={googleMapsUrl(profile.lat, profile.lng)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-4 py-2 bg-black text-white text-xs font-bold uppercase tracking-wider hover:bg-zinc-800 transition"
