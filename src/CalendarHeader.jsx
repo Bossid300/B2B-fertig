@@ -55,6 +55,7 @@ export function CalendarHeader({ setView }) {
 export function CalendarFilters({
   activeFilter, setActiveFilter, baseLocation, setBaseLocation,
   searchRadius, setSearchRadius, isGuest, currentProfileType, setShowFreeSpotForm,
+  setView,
 }) {
   return (
     <>
@@ -163,6 +164,24 @@ export function CalendarFilters({
               + Free Spot
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setView('freeSpotVoting')}
+            className="
+              whitespace-nowrap
+              px-5 py-3
+              rounded-xl
+              border border-purple-500/40
+              bg-purple-500/10
+              text-purple-300
+              font-bold
+              hover:bg-purple-500/20
+              transition
+            "
+          >
+            + Voting
+          </button>
 
           <button
             className="

@@ -22,6 +22,7 @@ import GuestEvents from './GuestEvents';
 import SearchExplorer from './SearchExplorer.jsx';
 
 import CalendarPage from './CalendarPage';
+import VotingPage from './VotingPage';
 
 import GuestProjectsPage from './GuestProjectsPage';
 
@@ -107,6 +108,7 @@ const PATH_VIEWS = {
   '/events': 'guestEvents',
   '/portfolios': 'radar',
   '/calendar': 'calendar',
+  '/voting': 'freeSpotVoting',
   '/workspace-test': 'workspaceTest',
   '/stage-planner-test': 'stagePlannerTest',
   '/impressum': 'impressum',
@@ -120,6 +122,7 @@ const VIEW_PATHS = {
   guestEvents: '/events',
   radar: '/portfolios',
   calendar: '/calendar',
+  freeSpotVoting: '/voting',
   workspaceTest: '/workspace-test',
   stagePlannerTest: '/stage-planner-test',
   impressum: '/impressum',
@@ -1721,6 +1724,10 @@ useEffect(() => {
               currentProfileType={currentProfile?.role}
               isGuest={!currentProfile?.id}
             />
+          )}
+
+          {view === 'freeSpotVoting' && (
+            <VotingPage setView={setView} />
           )}
 
           {view === "resetPassword" && (

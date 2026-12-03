@@ -450,6 +450,7 @@ export default function CalendarPage({
           isGuest={isGuest}
           currentProfileType={currentProfileType}
           setShowFreeSpotForm={setShowFreeSpotForm}
+          setView={setView}
         />
         <CreateFreeSpotModal
           isGuest={isGuest}
