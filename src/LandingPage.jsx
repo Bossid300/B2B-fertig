@@ -3,6 +3,7 @@ import { Search, MapPin, Ticket, Shield, Sliders, Calendar, ArrowRight, CheckCir
 import GuestPass from './GuestPass';
 import Roadmap from "./pages/info/Roadmap";
 import LandingEventPromo from "./components/LandingEventPromo";
+import LandingVideoPanel from "./components/LandingVideoPanel";
 import ASoFunktioniertEs from "./components/a_SoFunktioniertEs";
 import A3bildernetzwerk from "./components/a_3bilder_netzwerk";
 
@@ -14,7 +15,7 @@ const initialGigs = [
   { id: 3, title: "Band", date: "27.08.2026", location: "Exrnwkug", img: "/profiles/Jud-Herbert/banner.jpg" }
 ];
 
-export default function LandingPage({ onEnterCenter, onCreateAccount, setView }) {
+export default function LandingPage({ onEnterCenter, onLandingSearch, onCreateAccount, setView }) {
   // Zustand für den interaktiven Gast-Pass auf der rechten Seite
   const [guestName, setGuestName] = useState('');
 
@@ -26,8 +27,6 @@ export default function LandingPage({ onEnterCenter, onCreateAccount, setView })
     }
   };
   const [searchQuery, setSearchQuery] = useState('');
-
-const [videoMuted, setVideoMuted] = useState(true);
 
   return (
     <div className="w-full min-h-screen bg-[#070913] text-white font-sans relative overflow-x-hidden antialiased">
@@ -69,7 +68,9 @@ const [videoMuted, setVideoMuted] = useState(true);
               e.preventDefault();
               const formData = new FormData(e.currentTarget);
               const city = formData.get('geocity') || 'Braunau';
-              if (typeof onEnterCenter === 'function') {
+              if (typeof onLandingSearch === 'function') {
+                onLandingSearch(city);
+              } else if (typeof onEnterCenter === 'function') {
                 onEnterCenter(city); 
               }
             }}
@@ -92,7 +93,10 @@ const [videoMuted, setVideoMuted] = useState(true);
                       const inputField = document.getElementsByName('geocity')[0];
                       
                       if (!navigator.geolocation) {
-                        if (statusLabel) statusLabel.innerText = "Nicht unterstützt";
+                        const error = new Error("Browser-Geolocation wird nicht unterstützt.");
+                        console.error("Standortermittlung fehlgeschlagen:", error);
+                        if (inputField) inputField.value = "Braunau";
+                        if (statusLabel) statusLabel.innerText = "Nicht unterstützt – Braunau";
                         return;
                       }
 
@@ -105,21 +109,48 @@ const [videoMuted, setVideoMuted] = useState(true);
                             const lon = position.coords.longitude;
                             
                             // Holt den echten Stadtnamen rückwärts aus den Koordinaten (Reverse Geocoding)
-                            const response = await fetch(`https://openstreetmap.org{lat}&lon=${lon}`);
+                            const params = new URLSearchParams({
+                              format: "jsonv2",
+                              lat: String(lat),
+                              lon: String(lon),
+                              addressdetails: "1"
+                            });
+                            const response = await fetch(
+                              `https://nominatim.openstreetmap.org/reverse?${params}`
+                            );
+                            if (!response.ok) {
+                              throw new Error(`Nominatim antwortete mit HTTP ${response.status}.`);
+                            }
                             const data = await response.json();
                             
-                            // Sucht nach Stadt, Dorf oder Gemeinde im Datenpaket
-                            const detectedCity = data.address.city || data.address.town || data.address.village || data.address.suburb || "Braunau";
+                            const address = data.address || {};
+                            const detectedCity =
+                              address.city ||
+                              address.town ||
+                              address.village ||
+                              address.municipality ||
+                              address.hamlet ||
+                              address.suburb;
+                            const resolvedCity = detectedCity || "Braunau";
+                            if (!detectedCity) {
+                              console.warn("Nominatim lieferte keine Stadt oder Gemeinde für den ermittelten Standort.");
+                            }
                             
-                            if (inputField) inputField.value = detectedCity;
-                            if (statusLabel) statusLabel.innerText = "✓ Geortet: " + detectedCity;
+                            if (inputField) inputField.value = resolvedCity;
+                            if (statusLabel) {
+                              statusLabel.innerText = detectedCity
+                                ? "✓ Geortet: " + detectedCity
+                                : "Ort nicht gefunden – Braunau";
+                            }
                           } catch (err) {
-                            if (statusLabel) statusLabel.innerText = "API Fehler";
+                            console.error("Reverse-Geocoding fehlgeschlagen:", err);
+                            if (statusLabel) statusLabel.innerText = "API Fehler – Braunau";
                             if (inputField) inputField.value = "Braunau";
                           }
                         },
-                        () => {
-                          if (statusLabel) statusLabel.innerText = "Zugriff verweigert";
+                        (err) => {
+                          console.error("Standortermittlung fehlgeschlagen:", err);
+                          if (statusLabel) statusLabel.innerText = "Standort nicht verfügbar – Braunau";
                           if (inputField) inputField.value = "Braunau";
                         }
                       );
@@ -149,36 +180,7 @@ const [videoMuted, setVideoMuted] = useState(true);
 
         </div>
 
-        {/* RECHTE DEKO-AURA (HÄLT DAS DESIGN REAKTIV RECHTS BALANCIERT) */}
-        <div className="hidden md:block w-5/12 h-64 bg-gradient-to-tr from-purple-600/10 to-pink-500/5 rounded-3xl border border-slate-900/40 backdrop-blur-xs relative overflow-hidden shadow-2xl">
-          <div className="absolute inset-0 rounded-[32px] overflow-hidden border border-cyan-500/20 bg-black/20 backdrop-blur-xl">
-
-              <video
-                autoPlay
-                muted={videoMuted}
-                loop
-                playsInline
-                className="w-full h-full object-cover"
-              >
-                <source
-                  src="/videos/gigsda_video_stahlhammer.mp4"
-                  type="video/mp4"
-                />
-              </video>
-
-              <button
-                onClick={() => setVideoMuted(!videoMuted)}
-                className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-black/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-mono uppercase hover:bg-cyan-500/10"
-              >
-                {videoMuted ? "🔇 Ton" : "🔊 Ton"}
-              </button>
-              {/* 
-              <div className="absolute bottom-3 left-4 text-[12px] font-mono text-cyan-400 tracking-widest uppercase">
-                // Live Concert Feed Active
-              </div>
-               */}
-            </div>
-        </div>
+        <LandingVideoPanel />
       </div>
 
       {/* LIVE EVENT PROMOTION */}

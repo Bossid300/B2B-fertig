@@ -623,8 +623,12 @@ useEffect(() => {
       'landing'
     );
   });
+  const [landingSearchParams, setLandingSearchParams] = useState(null);
 
   const setView = (newView) => {
+    if (newView !== 'radar') {
+      setLandingSearchParams(null);
+    }
     localStorage.setItem('gigsda_current_view', newView);
     const portfolioId = localStorage.getItem('gigsda_portfolio_profile');
     const sheetId = localStorage.getItem('gigsda_sheet_profile');
@@ -828,6 +832,9 @@ useEffect(() => {
         : event.state?.view ||
           PATH_VIEWS[normalizePath(window.location.pathname)] ||
           'landing';
+      if (nextView !== 'radar') {
+        setLandingSearchParams(null);
+      }
       localStorage.setItem('gigsda_current_view', nextView);
       setViewWithStorage(nextView);
     };
@@ -1087,6 +1094,11 @@ useEffect(() => {
                 // Leitet den Gast schnurgerade weiter in deine Event-Liste
                 setView('guestEvents'); 
               }} 
+              onLandingSearch={(selectedCity) => {
+                const location = String(selectedCity || '').trim() || 'Braunau';
+                setLandingSearchParams({ location, radius: 50 });
+                setView('radar');
+              }}
               onCreateAccount={(passName) => {
                 setIsRegInitial(true);
                 setView('login');
@@ -1127,6 +1139,8 @@ useEffect(() => {
           {/* 🔍 GAST-SUCHER (REPARIERT) */}
           {view === 'radar' && !isLoggedIn && (
             <SearchExplorer 
+              initialLocation={landingSearchParams?.location}
+              initialRadius={landingSearchParams?.radius}
               onBack={() => setView('landing')} 
               onOpenProfile={openProfile}
               onOpenPortfolio={openPortfolio}
@@ -1147,6 +1161,8 @@ useEffect(() => {
           {/* 🔍 KÜNSTLER-RADAR FÜR EINGELOGGTE USER (DATENLEITUNG KORRIGIERT) */}
           {view === 'radar' && isLoggedIn && (
             <SearchExplorer 
+              initialLocation={landingSearchParams?.location}
+              initialRadius={landingSearchParams?.radius}
               onBack={() => setView('projects')} 
               onOpenProfile={openProfile}
               onOpenPortfolio={openPortfolio}

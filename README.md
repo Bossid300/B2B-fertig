@@ -15,6 +15,15 @@ The React Compiler is not enabled on this template because of its impact on dev 
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
 
+## Landingpage-Videoplaylist
+
+Die Playlist wird in `src/components/LandingVideoPanel.jsx` gepflegt. Weitere
+Videos können dort als Einträge mit `type: 'video'`, `title` und `src` ergänzt
+werden; die Dateien müssen unter `public` für die Bereitstellung verfügbar sein.
+Nach dem letzten Video beginnt die Playlist erneut. Autoplay startet stumm;
+der gewählte Tonzustand bleibt beim Videowechsel erhalten. Livestream- und
+Promo-Inhalte sind noch nicht implementiert.
+
 ## Media Library Phase 1
 
 Before deploying the media library, apply `api/migrations/001_create_media_library.sql`

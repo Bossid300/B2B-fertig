@@ -26,14 +26,16 @@ export default function SearchExplorer({
   onOpenPortfolio,
   setFavorites,
   setActiveChat,
+  initialLocation = 'Braunau',
+  initialRadius = 500,
 }) {
   const [allUsers, setAllUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [searchRadius, setSearchRadius] = useState(500); // 📡 Live-Suchumkreis
+  const [searchRadius, setSearchRadius] = useState(initialRadius); // 📡 Live-Suchumkreis
   const [selectedRole, setSelectedRole] = useState('Alle');
   const [activeRequestUser, setActiveRequestUser] = useState(null); // Sichert das Anfrage-Popup!
   const [requestText, setRequestText] = useState(''); // Speichert euren eingetippten Text
-  const [baseLocation, setBaseLocation] = useState('Braunau');
+  const [baseLocation, setBaseLocation] = useState(initialLocation);
   const [baseCoordinates, setBaseCoordinates] = useState(null);
   const [genreFilter, setGenreFilter] = useState('');
   const [formationFilter, setFormationFilter] = useState('');
