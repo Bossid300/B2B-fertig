@@ -19,3 +19,22 @@ export function parseEventDate(value) {
 
   return new Date(year, month - 1, day);
 }
+
+export function getCalendarMonthCounts({ month, events, freeSpots, privateEntries, isWithinRadius }) {
+  const isInMonth = (value) => {
+    const date = parseEventDate(value);
+    return date && date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
+  };
+  const counts = { events: 0, freeSpots: 0, votings: 0, privateEntries: 0 };
+
+  for (const event of events) {
+    if (!isInMonth(event.event_date) || !isWithinRadius(event.lat, event.lng)) continue;
+    if ((event.event_type || event.type) === 'voting') counts.votings++;
+    else counts.events++;
+  }
+  for (const spot of freeSpots) {
+    if (isInMonth(spot.spot_date) && isWithinRadius(spot.lat, spot.lng)) counts.freeSpots++;
+  }
+  counts.privateEntries = privateEntries.filter((entry) => isInMonth(entry.date)).length;
+  return counts;
+}

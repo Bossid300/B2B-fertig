@@ -6,6 +6,18 @@
 
 ---
 
+## Checkliste
+
+Nach dem Öffnen eines eigenen Events ist der Tab „Checkliste“ verfügbar.
+Die Einträge sind nach Veranstaltungsphasen gegliedert und können an- und
+abgehakt werden; der Status wird im Event gespeichert und beim erneuten
+Öffnen wieder angezeigt. Die bisherige Acht-Punkte-Liste wird beim ersten
+Speichern einer Änderung durch die neue Liste ersetzt.
+Phasen lassen sich auf- und zuklappen sowie unabhängig von ihren Einträgen
+abhaken. Der auf- oder zugeklappte Zustand wird nicht gespeichert.
+
+---
+
 ## 📦 KOMPONENTEN-ÜBERSICHT
 
 ### **Dateistruktur**

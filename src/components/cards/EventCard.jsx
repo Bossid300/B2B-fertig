@@ -76,6 +76,36 @@ export default function EventCard({ event, onViewEvent }) {
 
   if (!event) return null;
 
+  const isVotingEvent =
+    (event.event_type || event.type || event.category) === 'voting';
+  const accentClasses = isVotingEvent
+    ? {
+        border: 'hover:border-emerald-400/70',
+        shadow: 'hover:shadow-emerald-500/10',
+        gradient: 'bg-gradient-to-r from-emerald-400 via-green-300 to-teal-500',
+        dateBorder: 'border-emerald-500/30',
+        dateText: 'text-emerald-400',
+        category: 'text-emerald-400',
+        clock: 'text-emerald-400/80',
+        title: 'group-hover:text-emerald-300',
+        mapPin: 'text-emerald-400',
+        button:
+          'bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 hover:border-emerald-400 text-emerald-300 hover:text-white',
+      }
+    : {
+        border: 'hover:border-cyan-400/70',
+        shadow: 'hover:shadow-cyan-500/10',
+        gradient: 'bg-gradient-to-r from-cyan-400 via-cyan-300 to-sky-500',
+        dateBorder: 'border-cyan-500/30',
+        dateText: 'text-cyan-400',
+        category: 'text-cyan-400',
+        clock: 'text-cyan-400/80',
+        title: 'group-hover:text-cyan-300',
+        mapPin: 'text-cyan-400',
+        button:
+          'bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 hover:border-cyan-400 text-cyan-300 hover:text-white',
+      };
+
   const eventDate = event.date || event.event_date;
 
   let weekday = '--';
@@ -106,15 +136,15 @@ export default function EventCard({ event, onViewEvent }) {
           onViewEvent?.(event);
         }
       }}
-      className="
-        bg-[#081120] border border-slate-800/90 hover:border-cyan-400/70
+      className={`
+        bg-[#081120] border border-slate-800/90 ${accentClasses.border}
         rounded-xl relative overflow-hidden flex flex-col
         group cursor-pointer select-none transition-all duration-200
-        shadow-lg hover:shadow-cyan-500/10
-      "
+        shadow-lg ${accentClasses.shadow}
+      `}
     >
       {/* FARBBALKEN OBEN WIE BEI DEN CREW-KARTEN */}
-      <div className="h-[3px] w-full bg-gradient-to-r from-cyan-400 via-cyan-300 to-sky-500" />
+      <div className={`h-[3px] w-full ${accentClasses.gradient}`} />
 
       {/* OBERES BANNER-BILD */}
       <div className="h-28 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
@@ -129,8 +159,8 @@ export default function EventCard({ event, onViewEvent }) {
         )}
 
         {/* DATUM-BADGE OBEN LINKS */}
-        <div className="absolute top-2.5 left-2.5 z-10 bg-[#060c17]/95 border border-cyan-500/30 rounded-lg px-2.5 py-1.5 text-center font-mono leading-tight">
-          <span className="block text-[30px] font-bold text-cyan-400 tracking-widest">
+        <div className={`absolute top-2.5 left-2.5 z-10 bg-[#060c17]/95 border ${accentClasses.dateBorder} rounded-lg px-2.5 py-1.5 text-center font-mono leading-tight`}>
+          <span className={`block text-[30px] font-bold ${accentClasses.dateText} tracking-widest`}>
             {weekday}
           </span>
           <span className="block text-sm font-black text-white tracking-tight">
@@ -151,19 +181,19 @@ export default function EventCard({ event, onViewEvent }) {
         <div>
           {/* EVENTTYPE + BEGINN */}
           <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider mb-1.5">
-            <span className="text-cyan-400 font-bold truncate">
+            <span className={`${accentClasses.category} font-bold truncate`}>
               #{event.category || 'EVENT'}
             </span>
             {(event.startTime || event.entryTime) && (
               <span className="inline-flex items-center gap-1 text-slate-400 shrink-0">
-                <Clock className="w-3 h-3 text-cyan-400/80" />
+                <Clock className={`w-3 h-3 ${accentClasses.clock}`} />
                 {event.startTime || event.entryTime}
               </span>
             )}
           </div>
 
           {/* TITEL & ACT */}
-          <h3 className="text-sm font-black uppercase text-white tracking-tight line-clamp-1 group-hover:text-cyan-300 transition-colors">
+          <h3 className={`text-sm font-black uppercase text-white tracking-tight line-clamp-1 ${accentClasses.title} transition-colors`}>
             {event.title}
           </h3>
           {event.shortDescription && (
@@ -176,7 +206,7 @@ export default function EventCard({ event, onViewEvent }) {
         {/* LOCATION-ZEILE */}
         <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-300">
           <div className="flex items-center gap-1.5 min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <MapPin className={`w-3.5 h-3.5 ${accentClasses.mapPin} shrink-0`} />
             <span className="font-semibold truncate">{venueName}</span>
             {venueCity && (
               <span className="text-slate-500 truncate hidden sm:inline">
@@ -201,13 +231,7 @@ export default function EventCard({ event, onViewEvent }) {
           <button
             type="button"
             onClick={() => onViewEvent?.(event)}
-            className="
-              inline-flex items-center gap-1
-              bg-cyan-500/15 hover:bg-cyan-500/25
-              border border-cyan-500/40 hover:border-cyan-400
-              text-cyan-300 hover:text-white font-bold text-[11px] font-mono uppercase tracking-wider
-              px-3 py-1.5 rounded-lg transition-all
-            "
+            className={`inline-flex items-center gap-1 ${accentClasses.button} font-bold text-[11px] font-mono uppercase tracking-wider px-3 py-1.5 rounded-lg transition-all`}
           >
             <span>Details</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

@@ -4,6 +4,9 @@ import EventPromotionView from './components/EventPromotionView';
 import { freeSpotService } from './services/freeSpotService';
 import { parseEventDate } from './calendarDates';
 import { formatFreeSpotTime, formatFreeSpotBudget, freeSpotMapUrl } from './freeSpotDisplay';
+import VotingCreatePage from './pages/voting/VotingCreatePage';
+import VotingDetailPage from './pages/voting/VotingDetailPage';
+import VotingDashboardPage from './pages/voting/VotingDashboardPage';
 
 export function CreateFreeSpotModal({
   isGuest, currentProfileType, showFreeSpotForm, editingFreeSpot, currentProfileId,
@@ -113,11 +116,19 @@ export function CalendarModals({
   selectedFreeSpot, setSelectedFreeSpot, activeFreeSpotRequest, setActiveFreeSpotRequest,
   isSendingFreeSpotRequest, handleFreeSpotRequest, getFreeSpotOwner, freeSpotRequestNote,
   setFreeSpotRequestNote, freeSpotRequestError, setFreeSpotRequestError, selectedEvent, setSelectedEvent, setView,
-  portfolioProfileId, setPortfolioProfileId, currentProfileId, setEditingFreeSpot,
+  portfolioProfileId, setPortfolioProfileId, currentProfileId, currentProfile, setEditingFreeSpot,
+  selectedVotingId, setSelectedVotingId,
+  showVotingForm, setShowVotingForm, onVotingPublished, onVotingCancelled, onVotingClosed,
+  showVotingOverview, setShowVotingOverview,
   setShowFreeSpotForm, setFreeSpots,
 }) {
+  const [editingVoting, setEditingVoting] = useState(null);
   const mapUrl = selectedFreeSpot && freeSpotMapUrl(selectedFreeSpot.lat, selectedFreeSpot.lng);
   const techLabels = { available: 'Vorhanden', partial: 'Teilweise vorhanden', none: 'Nicht vorhanden' };
+  const closeVoting = () => {
+    setSelectedVotingId(null);
+    onVotingClosed?.();
+  };
   return (
     <>
       {selectedFreeSpot && (
@@ -350,6 +361,120 @@ export function CalendarModals({
         />
       )}
 
+      {showVotingOverview && !selectedVotingId && !showVotingForm && (
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+          onClick={() => setShowVotingOverview(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Voting-Übersicht"
+            className="relative max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-emerald-500/30 bg-[#030816] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setShowVotingOverview(false);
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Voting-Übersicht schließen"
+              className="sticky top-3 z-10 float-right mr-3 mt-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-950/90 text-2xl text-slate-300 transition hover:border-emerald-400 hover:text-white"
+              onClick={() => setShowVotingOverview(false)}
+              autoFocus
+            >
+              ×
+            </button>
+            <VotingDashboardPage
+              isModal
+              profileId={currentProfileId}
+              profileType={currentProfile?.role}
+              onVotingCancelled={onVotingCancelled}
+              onCreateVoting={() => {
+                setEditingVoting(null);
+                setShowVotingForm(true);
+              }}
+              onOpenDraft={(voting) => {
+                setEditingVoting(voting);
+                setShowVotingForm(true);
+              }}
+              onOpenVoting={(voting) => {
+                setEditingVoting(voting);
+                setShowVotingForm(true);
+              }}
+              onViewVoting={(voting) => setSelectedVotingId(voting.id)}
+            />
+          </div>
+        </div>
+      )}
+
+      {selectedVotingId && (
+        <div
+          className="fixed inset-0 z-[10002] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+          onClick={closeVoting}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Voting-Details"
+            className="relative max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-emerald-500/30 bg-[#030816] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={closeVoting}
+              aria-label="Voting schließen"
+              className="sticky top-3 z-10 float-right mr-3 mt-3 flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-950/90 text-2xl text-slate-300 transition hover:border-emerald-400 hover:text-white"
+            >
+              ×
+            </button>
+            <VotingDetailPage
+              votingId={selectedVotingId}
+              profile={currentProfile}
+              onBack={closeVoting}
+              onLogin={() => {
+                closeVoting();
+                setView('login');
+              }}
+              isModal
+              backLabel={showVotingOverview ? 'Zurück zur Voting-Übersicht' : 'Zurück zum Kalender'}
+            />
+          </div>
+        </div>
+      )}
+
+      {showVotingForm && (
+        <div
+          className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+          onClick={() => {
+            setShowVotingForm(false);
+            setEditingVoting(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingVoting ? 'Voting bearbeiten' : 'Voting erstellen'}
+            className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-emerald-500/30 bg-[#030816] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <VotingCreatePage
+              profileId={currentProfileId}
+              draft={editingVoting}
+              isModal
+              onBack={() => {
+                setShowVotingForm(false);
+                setEditingVoting(null);
+              }}
+              onPublished={() => {
+                setEditingVoting(null);
+                onVotingPublished();
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* PORTFOLIO POPUP */}
       {portfolioProfileId && (
         <div
@@ -416,3 +541,4 @@ export function CalendarModals({
     </>
   );
 }
+import { useState } from 'react';

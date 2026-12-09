@@ -3,7 +3,8 @@ import { eventService } from './services/eventService';
 import {
   getCrewRequests,
   updateCrewRequest,
-  saveCrewRequest
+  saveCrewRequest,
+  respondVotingInvitation
 } from './services/apiService';
 
 
@@ -11,24 +12,24 @@ export default function IncomingMessages() {
   
 const handleUpdateStatus = async (requestId, newStatus) => {
   try {
+    setRequestError('');
     const updatedAt = Date.now();
 
-    const result = await updateCrewRequest(
-      requestId,
-      {
-        status: newStatus
-      }
-    );
+    const selectedRequest = incomingRequests.find(r => r.requestId === requestId);
+    if (selectedRequest?.requestType === 'voting_invitation') setRespondingInvitationId(requestId);
+    const result = selectedRequest?.requestType === 'voting_invitation'
+      ? await respondVotingInvitation(requestId, newStatus)
+      : await updateCrewRequest(requestId, { status: newStatus });
 
     if (!result?.success) {
       throw new Error(result?.error || 'Request-Status konnte nicht aktualisiert werden');
     }
 
     const request =
-      incomingRequests.find(r => r.requestId === requestId) ||
+      selectedRequest ||
       result?.request;
 
-    if (request) {
+    if (request && request.requestType !== 'voting_invitation') {
       const events = eventService.getEvents();
 
       const event = events.find(
@@ -89,11 +90,16 @@ const handleUpdateStatus = async (requestId, newStatus) => {
       'Fehler beim Status Update:',
       e
     );
+    setRequestError(e instanceof Error ? e.message : 'Anfrage konnte nicht aktualisiert werden.');
     return false;
+  } finally {
+    setRespondingInvitationId(null);
   }
 };
 
   const [incomingRequests, setIncomingRequests] = useState([]);
+  const [requestError, setRequestError] = useState('');
+  const [respondingInvitationId, setRespondingInvitationId] = useState(null);
   const [counterRequestId, setCounterRequestId] =
     useState(null);
 
@@ -104,7 +110,7 @@ const handleUpdateStatus = async (requestId, newStatus) => {
       const loadRequests = async () => {
         try {
           const dbRequests =
-            await getCrewRequests();
+            await getCrewRequests({ includeVotingInvitations: true });
 
           const currentUserId =
               localStorage.getItem('gigsda_profile_id');
@@ -114,12 +120,14 @@ const handleUpdateStatus = async (requestId, newStatus) => {
             r.requestedProfileId === currentUserId
           );
       setIncomingRequests(filtered);
+      setRequestError('');
 
     } catch (e) {
       console.error(
         'Fehler beim Laden der Incoming Requests:',
         e
       );
+      setRequestError('Anfragen konnten nicht geladen werden.');
     }
   };
 
@@ -278,6 +286,7 @@ const openRequests = incomingRequests.filter(
       </div>
 
       {/* LISTE */}
+      {requestError && <p role="alert" className="text-red-400">{requestError}</p>}
       {incomingRequests.length > 0 ? (
         incomingRequests.map((req) => (
           <div
@@ -299,7 +308,30 @@ const openRequests = incomingRequests.filter(
 
             {/* 🔥 ACTION BUTTONS */}
             {req.status === 'pending' && (
-              req.requestType === 'deal' ? (
+              req.requestType === 'voting_invitation' ? (
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <a
+                    href={`/voting/${encodeURIComponent(req.eventId)}`}
+                    className="flex-1 text-center text-[9px] font-bold bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 rounded-lg py-1 hover:bg-cyan-500/20"
+                  >
+                    ZUM VOTING
+                  </a>
+                  <button
+                    onClick={() => handleUpdateStatus(req.requestId, 'accepted')}
+                    disabled={respondingInvitationId === req.requestId}
+                    className="flex-1 text-[9px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg py-1 hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    ZUSAGEN
+                  </button>
+                  <button
+                    onClick={() => handleUpdateStatus(req.requestId, 'declined')}
+                    disabled={respondingInvitationId === req.requestId}
+                    className="flex-1 text-[9px] font-bold bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg py-1 hover:bg-red-500/20"
+                  >
+                    EINLADUNG ABLEHNEN
+                  </button>
+                </div>
+              ) : req.requestType === 'deal' ? (
                 <div className="flex gap-2 pt-2">
                   <button
                     onClick={() => handleAcceptDeal(req)}
@@ -338,9 +370,23 @@ const openRequests = incomingRequests.filter(
               )
             )}
             {req.status === 'accepted' && (
-              <div className="flex-1 text-[9px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg py-1 text-center">
-                {req.requestType === 'deal' ? '✅ Deal bestätigt' : '✅ Anfrage bestätigt'}
-              </div>
+              req.requestType === 'voting_invitation' ? (
+                <div className="space-y-2 pt-2">
+                  <div className="text-[9px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg py-1 text-center">
+                    ✅ Zum Voting zugesagt
+                  </div>
+                  <a
+                    href={`/voting/${encodeURIComponent(req.eventId)}`}
+                    className="block text-center text-[9px] font-bold bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 rounded-lg py-1 hover:bg-cyan-500/20"
+                  >
+                    ZUM VOTING
+                  </a>
+                </div>
+              ) : (
+                <div className="flex-1 text-[9px] font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-lg py-1 text-center">
+                  {req.requestType === 'deal' ? '✅ Deal bestätigt' : '✅ Anfrage bestätigt'}
+                </div>
+              )
             )}
             {req.status === 'counter_offer' && (
               <div className="flex-1 text-[9px] font-bold bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-lg py-1 text-center">
@@ -349,7 +395,7 @@ const openRequests = incomingRequests.filter(
             )}
             {req.status === 'declined' && (
               <div className="flex-1 text-[9px] font-bold bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg py-1 text-center">
-                {req.requestType === 'deal' ? '❌ Deal abgelehnt' : '❌ Anfrage abgelehnt'}
+                {req.requestType === 'voting_invitation' ? (req.responseReason === 'withdrawn' ? '❌ Teilnahme zurückgezogen' : '❌ Einladung abgelehnt') : req.requestType === 'deal' ? '❌ Deal abgelehnt' : '❌ Anfrage abgelehnt'}
               </div>
             )}
             {req.status === 'pending' && counterRequestId === req.requestId && (

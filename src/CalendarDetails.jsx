@@ -10,8 +10,29 @@ import {
 } from 'lucide-react';
 import FreeSpotCard from './components/cards/FreeSpotCard';
 import EventCard from './components/cards/EventCard';
+import VotingCard from './components/cards/VotingCard';
 import PrivateCalendarPanel from './components/PrivateCalendarPanel';
 import { dateKey, sameDay } from './calendarDates';
+
+function getCardEvent(event) {
+  return {
+    ...event,
+    title: event.promotionData?.title || event.title || event.name,
+    category: event.promotionData?.category || event.category || event.event_type || event.type,
+    shortDescription: event.promotionData?.shortDescription || event.shortDescription,
+    description: event.promotionData?.description || event.promotionData?.longDescription || event.description,
+    slide1_url: event.promotionData?.promoImage || event.slide1_url,
+    entryTime: event.promotionData?.entryTime || event.entryTime,
+    startTime: event.promotionData?.startTime || event.startTime,
+    endTime: event.promotionData?.endTime || event.endTime,
+    ticketPrice: event.promotionData?.ticketPrice ?? event.ticketPrice,
+    ticketStatus: event.promotionData?.ticketStatus || event.ticketStatus,
+    fsk: event.promotionData?.fsk || event.fsk,
+    lineup: event.promotionData?.lineup || event.lineup,
+    amenities: event.promotionData?.amenities || event.amenities,
+    city: event.venue || event.city || event.location,
+  };
+}
 
 export default function CalendarDetails({
   detailPanelRef,
@@ -32,18 +53,52 @@ export default function CalendarDetails({
   selectedDayEvents,
   selectedDayFreeSpots,
   setSelectedEvent,
+  setSelectedVotingId,
   getFreeSpotOwner,
   setSelectedFreeSpot,
   setPortfolioProfileId,
 }) {
   const isTodaySelected = selectedDate && today && sameDay(selectedDate, today);
+  const guestVotings = isGuest
+    ? selectedDayEvents.filter((event) => (event.event_type || event.type) === 'voting')
+    : [];
+  const handleViewVoting = (event) => {
+    const votingId = event.id || event.eventId || event._id;
+    if (!votingId) {
+      console.error(
+        'Voting-Kalendereintrag hat keine ID und kann nicht geöffnet werden.',
+        event
+      );
+      return;
+    }
+
+    setSelectedEvent(null);
+    setSelectedVotingId(String(votingId));
+  };
+  const handleViewEvent = (event) => {
+    setSelectedVotingId(null);
+    setSelectedEvent(event);
+  };
 
   return (
     <aside
       ref={detailPanelRef}
       className="bg-[#080d17] border border-slate-800/80 rounded-2xl overflow-hidden shadow-2xl h-fit xl:sticky xl:top-4"
     >
-      {isGuest ? (
+      {isGuest && guestVotings.length > 0 ? (
+        <div className="space-y-3 p-4">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400">
+            Votings · {selectedDateLabel}
+          </div>
+          {guestVotings.map((event, index) => (
+            <VotingCard
+              key={`${event.id || 'voting'}-${index}`}
+              event={getCardEvent(event)}
+              onViewVoting={() => handleViewVoting(event)}
+            />
+          ))}
+        </div>
+      ) : isGuest ? (
         <div className="min-h-[340px] flex flex-col items-center justify-center text-center p-6">
           <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400 mb-4">
             <Lock className="w-5 h-5" />
@@ -54,7 +109,7 @@ export default function CalendarDetails({
           </h3>
 
           <p className="text-xs text-slate-400 mt-2 max-w-[270px] leading-relaxed">
-            Registriere dich oder melde dich an, um Details zu Events, Free Spots und weiteren Kalendereinträgen zu sehen.
+            Votings sind öffentlich sichtbar. Melde dich an, um Details zu Events und Free Spots zu sehen.
           </p>
 
           <button
@@ -168,62 +223,17 @@ export default function CalendarDetails({
                       <span className="text-slate-500">{selectedDayEvents.length}</span>
                     </div>
 
-                    {selectedDayEvents.map((event, index) => (
-                      <EventCard
+                    {selectedDayEvents.map((event, index) => {
+                      const Card = (event.event_type || event.type) === 'voting'
+                        ? VotingCard
+                        : EventCard;
+                      return <Card
                         key={`${event.id || 'event'}-${index}`}
-                        event={{
-                          ...event,
-                          title:
-                            event.promotionData?.title ||
-                            event.title ||
-                            event.name,
-                          category:
-                            event.promotionData?.category ||
-                            event.category ||
-                            event.event_type ||
-                            event.type,
-                          shortDescription:
-                            event.promotionData?.shortDescription ||
-                            event.shortDescription,
-                          description:
-                            event.promotionData?.description ||
-                            event.promotionData?.longDescription ||
-                            event.description,
-                          slide1_url:
-                            event.promotionData?.promoImage ||
-                            event.slide1_url,
-                          entryTime:
-                            event.promotionData?.entryTime ||
-                            event.entryTime,
-                          startTime:
-                            event.promotionData?.startTime ||
-                            event.startTime,
-                          endTime:
-                            event.promotionData?.endTime ||
-                            event.endTime,
-                          ticketPrice:
-                            event.promotionData?.ticketPrice ??
-                            event.ticketPrice,
-                          ticketStatus:
-                            event.promotionData?.ticketStatus ||
-                            event.ticketStatus,
-                          fsk:
-                            event.promotionData?.fsk ||
-                            event.fsk,
-                          lineup:
-                            event.promotionData?.lineup ||
-                            event.lineup,
-                          amenities:
-                            event.promotionData?.amenities ||
-                            event.amenities,
-                          city:
-                            event.venue ||
-                            event.city ||
-                            event.location,
-                        }}
-                        onViewEvent={setSelectedEvent}
-                      />
-                    ))}
+                        event={getCardEvent(event)}
+                        onViewEvent={Card === VotingCard ? () => handleViewEvent(event) : handleViewEvent}
+                        onViewVoting={() => handleViewVoting(event)}
+                      />;
+                    })}
                   </div>
                 ) : selectedDayFreeSpots.length === 0 ? (
                   <div className="min-h-[260px] border border-dashed border-slate-800 rounded-xl flex flex-col items-center justify-center text-center p-6 bg-slate-900/20">
@@ -271,6 +281,11 @@ export default function CalendarDetails({
                     <span className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 bg-cyan-400 rounded-sm shrink-0" />
                       Events
+                    </span>
+
+                    <span className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 bg-emerald-400 rounded-sm shrink-0" />
+                      Voting
                     </span>
 
                     <span className="flex items-center gap-2">

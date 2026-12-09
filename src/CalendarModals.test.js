@@ -7,14 +7,24 @@ import { createServer } from 'vite';
 let server;
 let CalendarModals;
 let FreeSpotCard;
+let EventCard;
+let VotingCard;
+let VotingCandidateCard;
+let CalendarDetails;
 let PortfolioActionBar;
 let CreateFreeSpotForm;
+let CalendarFilters;
 
 before(async () => {
   globalThis.window = { location: { hostname: 'example.com' } };
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
   ({ CalendarModals } = await server.ssrLoadModule('/src/CalendarModals.jsx'));
   ({ default: FreeSpotCard } = await server.ssrLoadModule('/src/components/cards/FreeSpotCard.jsx'));
+  ({ default: EventCard } = await server.ssrLoadModule('/src/components/cards/EventCard.jsx'));
+  ({ default: VotingCard } = await server.ssrLoadModule('/src/components/cards/VotingCard.jsx'));
+  ({ default: VotingCandidateCard } = await server.ssrLoadModule('/src/components/voting/VotingCandidateCard.tsx'));
+  ({ default: CalendarDetails } = await server.ssrLoadModule('/src/CalendarDetails.jsx'));
+  ({ CalendarFilters } = await server.ssrLoadModule('/src/CalendarHeader.jsx'));
   ({ default: PortfolioActionBar } = await server.ssrLoadModule('/src/components/portfolio/shared/PortfolioActionBar.jsx'));
   ({ default: CreateFreeSpotForm } = await server.ssrLoadModule('/src/components/CreateFreeSpotForm.jsx'));
 });
@@ -33,6 +43,172 @@ function findButton(node, text) {
   }
   return null;
 }
+
+function findElements(node, type) {
+  if (!node || typeof node !== 'object') return [];
+  return [
+    ...(node.type === type ? [node] : []),
+    ...React.Children.toArray(node.props?.children).flatMap((child) => findElements(child, type)),
+  ];
+}
+
+test('candidate portfolio and live vote actions remain separate', () => {
+  const application = { applicant_profile_id: 'artist-1', applicant_name: 'Band', genre: 'Rock', pitch: 'Live-Musik' };
+  let portfolioOpened = 0;
+  let votes = 0;
+  const props = {
+    application, voteCount: 2, ownVoteCandidateProfileId: null,
+    isAuthenticated: true, isCastingVote: false, onLogin: () => {},
+    onPortfolio: () => { portfolioOpened += 1; },
+    onVote: () => { votes += 1; },
+  };
+  const buttons = findElements(VotingCandidateCard(props), 'button');
+  buttons.find((button) => button.props.onClick === props.onPortfolio).props.onClick();
+  strictEqual(portfolioOpened, 1);
+  strictEqual(votes, 0);
+  buttons.find((button) => button.props.onClick === props.onVote).props.onClick();
+  strictEqual(votes, 1);
+});
+
+test('finished candidate cards show the winner without offering a vote', () => {
+  const markup = renderToStaticMarkup(React.createElement(VotingCandidateCard, {
+    application: { applicant_profile_id: 'artist-1', applicant_name: 'Band', genre: 'Rock', pitch: 'Live-Musik' },
+    voteCount: 2, isFinished: true, isWinner: true, ownVoteCandidateProfileId: null,
+    isAuthenticated: true, isCastingVote: false, onLogin: () => {}, onPortfolio: () => {},
+  }));
+  match(markup, /Gewinner/);
+  match(markup, /Portfolio/);
+  doesNotMatch(markup, /Stimme abgeben/);
+});
+
+test('calendar uses VotingCard for votings and preserves their detail action', () => {
+  const voting = {
+    id: 'voting-1', event_type: 'voting', title: 'Voting',
+    venue: 'Club', city: 'Musterstadt',
+    promotionData: { title: 'Voting-Promotion', promoImage: '/banner.jpg' },
+  };
+  const event = { id: 'event-1', event_type: 'concert', title: 'Konzert' };
+  let selectedEvent;
+  let selectedVotingId;
+  const tree = CalendarDetails({
+    isGuest: false, activeFilter: 'all', selectedDayEvents: [voting, event],
+    selectedDayFreeSpots: [], setSelectedEvent: (value) => { selectedEvent = value; },
+    setSelectedVotingId: (value) => { selectedVotingId = value; },
+  });
+  const [votingCard] = findElements(tree, VotingCard);
+  const [eventCard] = findElements(tree, EventCard);
+
+  strictEqual(votingCard.props.event.title, 'Voting-Promotion');
+  strictEqual(votingCard.props.event.slide1_url, '/banner.jpg');
+  votingCard.props.onViewVoting(votingCard.props.event);
+  strictEqual(selectedEvent, null);
+  strictEqual(selectedVotingId, 'voting-1');
+  votingCard.props.onViewEvent(votingCard.props.event);
+  strictEqual(selectedVotingId, null);
+  strictEqual(selectedEvent.id, 'voting-1');
+  strictEqual(selectedEvent.city, 'Musterstadt');
+  eventCard.props.onViewEvent(eventCard.props.event);
+  strictEqual(selectedEvent.id, 'event-1');
+});
+
+test('guests can open voting cards but cannot open other calendar entries', () => {
+  const voting = {
+    id: 'voting-1', event_type: 'voting', title: 'Voting',
+    promotionData: { title: 'Voting-Promotion' },
+  };
+  const event = { id: 'event-1', event_type: 'concert', title: 'Privates Konzert' };
+  let selectedVotingId;
+  const tree = CalendarDetails({
+    isGuest: true, activeFilter: 'all', selectedDayEvents: [voting, event],
+    selectedDayFreeSpots: [{ id: 'spot-1', title: 'Free Spot' }],
+    setSelectedEvent: () => {}, setSelectedVotingId: (value) => { selectedVotingId = value; },
+  });
+  const cards = findElements(tree, VotingCard);
+  strictEqual(cards.length, 1);
+  strictEqual(cards[0].props.event.title, 'Voting-Promotion');
+  strictEqual(cards[0].props.onViewEvent, undefined);
+  cards[0].props.onViewVoting();
+  strictEqual(selectedVotingId, 'voting-1');
+  strictEqual(findElements(tree, EventCard).length, 0);
+  strictEqual(findElements(tree, FreeSpotCard).length, 0);
+  const markup = renderToStaticMarkup(cards[0]);
+  doesNotMatch(markup, />Event<\/button>/);
+});
+
+test('calendar keeps other details behind login when guests have no voting cards', () => {
+  const tree = CalendarDetails({
+    isGuest: true, activeFilter: 'all',
+    selectedDayEvents: [{ id: 'event-1', event_type: 'concert', title: 'Konzert' }],
+    selectedDayFreeSpots: [{ id: 'spot-1', title: 'Free Spot' }],
+  });
+  const markup = renderToStaticMarkup(tree);
+  match(markup, /Anmelden \/ Registrieren/);
+  doesNotMatch(markup, /Konzert|Free Spot<\/h3>/);
+  strictEqual(findElements(tree, EventCard).length, 0);
+  strictEqual(findElements(tree, FreeSpotCard).length, 0);
+});
+
+test('calendar keeps the voting overview available during workspace migration', () => {
+  const tree = CalendarFilters({
+    isGuest: false, currentProfileType: 'Veranstalter',
+    activeFilter: 'all', baseLocation: '', searchRadius: 500,
+    setShowVotingOverview: (value) => { opened = value; },
+  });
+  let opened = false;
+  const overviewButton = findElements(tree, 'button').find((button) =>
+    React.Children.toArray(button.props.children).includes('Voting-Übersicht')
+  );
+  overviewButton.props.onClick();
+  strictEqual(opened, true);
+});
+
+test('VotingCard shows phase-specific details and separate actions', () => {
+  const base = {
+    id: 'voting-1', title: 'Bandabend', venueName: 'Club',
+    promotionData: { promoImage: '/banner.jpg' }, applicantCount: 3,
+    totalVoteCount: 42, applicationEndsAt: '2026-12-10T09:05:00',
+    winnerCandidateId: 'artist', winnerName: 'Die Band', winnerVoteCount: 17,
+  };
+  for (const [status, expected, absent, button] of [
+    ['application_open', ['BEWERBUNG OFFEN', 'Bewerber:', '10.12.2026 09:05', '>3</dd>'], ['Kandidaten:', 'Gewinner:'], 'Voting'],
+    ['voting_live', ['LIVE VOTING', 'Kandidaten:', '>3</dd>', 'Stimmen:', '>42</dd>'], ['Bewerbungsende:', 'Gewinner:'], 'Voting'],
+    ['finished', ['GEWINNER', 'Gewinner:', 'Die Band', 'Stimmen:', '>17</dd>'], ['Kandidaten:', 'Bewerbungsende:', '>42</dd>'], 'Ergebnis'],
+  ]) {
+    const event = { ...base, status };
+    let votingAction;
+    let eventAction;
+    const props = {
+      event,
+      onViewVoting: (value) => { votingAction = value; },
+      onViewEvent: (value) => { eventAction = value; },
+    };
+    const markup = renderToStaticMarkup(React.createElement(VotingCard, props));
+    for (const text of ['Bandabend', 'Club', '/banner.jpg', ...expected]) {
+      strictEqual(markup.includes(text), true, `${status}: ${text}`);
+    }
+    for (const text of absent) strictEqual(markup.includes(text), false, `${status}: ${text}`);
+    const card = VotingCard(props);
+    findButton(card, button).props.onClick();
+    findButton(card, 'Event').props.onClick();
+    strictEqual(votingAction, event);
+    strictEqual(eventAction, event);
+  }
+});
+
+test('VotingCard distinguishes zero votes and missing winner data', () => {
+  const noWinner = renderToStaticMarkup(React.createElement(VotingCard, {
+    event: { title: 'Voting', status: 'finished', winnerCandidateId: null },
+  }));
+  match(noWinner, /Kein Gewinner/);
+  const winner = renderToStaticMarkup(React.createElement(VotingCard, {
+    event: { title: 'Voting', status: 'finished', winnerCandidateId: 'artist', winnerName: 'Band', winnerVoteCount: 0 },
+  }));
+  match(winner, />0<\/dd>/);
+  const missing = renderToStaticMarkup(React.createElement(VotingCard, {
+    event: { title: 'Voting', status: 'finished', winnerCandidateId: 'artist' },
+  }));
+  match(missing, /Nicht verfügbar/);
+});
 
 test('shows booking details, map and actions for a new spot', () => {
   const spot = {

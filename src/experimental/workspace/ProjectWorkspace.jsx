@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { 
   getEvents, 
+  getVotingDrafts,
   getFavorites, 
   getPublicProfiles, 
   saveEvent, 
+  saveEventChecklist,
   getCrewRequests, 
   saveCrewRequest, 
   updateCrewRequest,
@@ -12,8 +14,11 @@ import {
 import { eventService } from '../../services/eventService.js';
 import WorkspaceCanvas from './WorkspaceCanvas.jsx';
 import WorkspaceDetailsPanel from './components/WorkspaceDetailsPanel.jsx';
+import WorkspaceVoting from './components/WorkspaceVoting.jsx';
+import { profileName } from './components/workspaceProfileLabels.js';
 import EventInfoBlock from './components/EventInfoBlock.jsx';
 import WorkspaceTabContainer from './WorkspaceTabContainer.jsx';
+import ChecklistTab from './tabs/ChecklistTab.jsx';
 import SheetRouter from '../../components/sheets/SheetRouter.jsx';
 import CreateEventForm from '../../CreateEventForm.jsx';
 import EventPromotion from '../../EventPromotion.jsx';
@@ -191,9 +196,20 @@ const filterWorkspaceEvents = (eventList = []) => {
   return eventList.filter((event) => isEventAccessibleBy(event, profileId));
 };
 
+const getWorkspaceEvents = async () => {
+  const [events, votingDrafts] = await Promise.all([
+    getEvents(),
+    localStorage.getItem('gigsda_profile_id')
+      ? getVotingDrafts()
+      : Promise.resolve([])
+  ]);
+  return filterWorkspaceEvents([...events, ...votingDrafts]);
+};
+
 export default function ProjectWorkspace({
   onOpenProfile,
-  onOpenPortfolio
+  onOpenPortfolio,
+  onLogin
 }) {
   const [profiles, setProfiles] = useState([]);
   const [favoriteIds, setFavoriteIds] = useState([]);
@@ -201,6 +217,7 @@ export default function ProjectWorkspace({
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [votingRefreshError, setVotingRefreshError] = useState('');
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [selectedCardId, setSelectedCardId] = useState(null);
@@ -216,9 +233,12 @@ export default function ProjectWorkspace({
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [promotionEventId, setPromotionEventId] = useState(null);
   const [promotionCheckTarget, setPromotionCheckTarget] = useState(null);
+  const [votingContentTarget, setVotingContentTarget] = useState(null);
   const [promotionPreviewTarget, setPromotionPreviewTarget] = useState(null);
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [tableDocuments, setTableDocuments] = useState([]);
+  const [savingChecklistIds, setSavingChecklistIds] = useState([]);
+  const checklistSaves = useRef(new Set());
   
   useEffect(() => {
     // Höre auf Änderungen in localStorage (für externe Updates)
@@ -236,18 +256,17 @@ export default function ProjectWorkspace({
 
     async function loadWorkspaceData() {
       try {
-        const [publicProfiles, eventList, favorites, requestsList] = await Promise.all([
+        const [publicProfiles, workspaceEvents, favorites, requestsList] = await Promise.all([
           getPublicProfiles(),
-          getEvents(),
+          getWorkspaceEvents(),
           profileId ? getFavorites(profileId) : Promise.resolve([]),
           getCrewRequests()
         ]);
 
         if (cancelled) return;
         setProfiles(publicProfiles.map(parseProfile));
-        const myEvents = filterWorkspaceEvents(eventList);
 
-        setEvents(myEvents);
+        setEvents(workspaceEvents);
         setFavoriteIds(favorites.map((item) => String(item.favorite_profile_id)));
         setRequests(requestsList);
       } catch (error) {
@@ -271,6 +290,39 @@ export default function ProjectWorkspace({
         .some((id) => id != null && String(id) === String(activeEventRef.id))
     ) || null;
   }, [activeEventRef, events]);
+  const profileId = localStorage.getItem('gigsda_profile_id');
+  const ownsActiveEvent = Boolean(
+    activeEvent && profileId &&
+    String(activeEvent.ownerId || activeEvent.owner_id) === String(profileId)
+  );
+  const ownsActiveVoting = Boolean(
+    activeEvent &&
+    (activeEvent.type === 'voting' || activeEvent.event_type === 'voting') &&
+    profileId &&
+    String(activeEvent.ownerId || activeEvent.owner_id) === String(profileId)
+  );
+
+  useEffect(() => {
+    if (!loading && activeTab === 'voting' && !ownsActiveVoting) {
+      setActiveTab('events');
+    }
+  }, [activeTab, loading, ownsActiveVoting]);
+
+  useEffect(() => {
+    if (!loading && activeTab === 'checklist' && !ownsActiveEvent) {
+      setActiveTab('events');
+    }
+  }, [activeTab, loading, ownsActiveEvent]);
+
+  const refreshWorkspaceVotings = async () => {
+    setVotingRefreshError('');
+    try {
+      setEvents(await getWorkspaceEvents());
+    } catch (error) {
+      console.error('Workspace: Votings konnten nicht aktualisiert werden.', error);
+      setVotingRefreshError('Votings konnten nicht aktualisiert werden. Bitte versuche es erneut.');
+    }
+  };
 
   const favorites = useMemo(() => {
     const favoriteIdSet = new Set(favoriteIds);
@@ -304,6 +356,8 @@ export default function ProjectWorkspace({
 
   const handleEventSelect = (event) => {
     console.log('Event Details anzeigen:', event.title || event.id);
+    localStorage.setItem('gigsda_active_event', JSON.stringify(event));
+    setActiveEventRef(event);
     setSelectedEvent(event);
     setSelectedProfile(null);
     setSelectedCardId(null);
@@ -403,6 +457,36 @@ export default function ProjectWorkspace({
       setActiveEventRef(updatedEvent);
     }
     handleEventCreationClose();
+  };
+
+  const handleChecklistSave = async (eventId, checklist) => {
+    const key = String(eventId);
+    if (checklistSaves.current.has(key)) {
+      throw new Error('Die Checkliste wird bereits gespeichert.');
+    }
+    checklistSaves.current.add(key);
+    setSavingChecklistIds((current) => [...current, key]);
+    try {
+      const savedChecklist = await saveEventChecklist(eventId, checklist);
+      const updateEvent = (event) =>
+        event && String(event.id) === key
+          ? { ...event, checklist: savedChecklist }
+          : event;
+
+      setEvents((current) => current.map(updateEvent));
+      setSelectedEvent(updateEvent);
+      const cachedEvents = eventService.getEvents();
+      eventService.saveEvents(cachedEvents.map(updateEvent));
+      const currentActiveEvent = readActiveEvent();
+      if (currentActiveEvent && String(currentActiveEvent.id) === key) {
+        const updatedActiveEvent = updateEvent(currentActiveEvent);
+        localStorage.setItem('gigsda_active_event', JSON.stringify(updatedActiveEvent));
+        setActiveEventRef(updatedActiveEvent);
+      }
+    } finally {
+      checklistSaves.current.delete(key);
+      setSavingChecklistIds((current) => current.filter((id) => id !== key));
+    }
   };
 
   const handleAddToCrew = async (profile) => {
@@ -516,8 +600,7 @@ export default function ProjectWorkspace({
                       request.requestId !== targetRequest.requestId
               )
           );
-          const eventList = await getEvents();
-          setEvents(filterWorkspaceEvents(eventList));
+          setEvents(await getWorkspaceEvents());
           alert(
               `${profile.name} als nicht benötigt markiert`
           );
@@ -555,11 +638,16 @@ export default function ProjectWorkspace({
   };
 
   const handleRequest = async (profile) => {
-      if (!activeEventRef) return;
+      if (!activeEventRef) {
+          alert('Bitte zuerst ein Event auswählen.');
+          return;
+      }
+
+      const name = profileName(profile);
 
       if (
           !window.confirm(
-              `${profile.name} wirklich anfragen?`
+              `${name} wirklich anfragen?`
           )
       ) {
           return;
@@ -573,7 +661,7 @@ export default function ProjectWorkspace({
       );
 
       if (alreadyRequested) {
-          alert(`${profile.name} wurde bereits angefragt`);
+          alert(`${name} wurde bereits angefragt`);
           return;
       }
       const requesterProfileId =
@@ -590,12 +678,12 @@ export default function ProjectWorkspace({
           eventName: activeEventRef.title,
           date: activeEventRef.date || 'Termin auf Anfrage',
           requestedProfileId: profile.id,
-          requestedProfileName: profile.name,
+          requestedProfileName: name,
           requesterProfileId,
           requesterProfileName,
           requesterName: requesterProfileName,
           status: 'pending',
-          note: `Hallo ${profile.name},
+          note: `Hallo ${name},
           wir möchten dich gerne für unser Event "${activeEventRef.title}" anfragen.
           Rolle: ${profile.role || profile.type || profile.gewerk || 'Crew'}
           Viele Grüße
@@ -605,15 +693,27 @@ export default function ProjectWorkspace({
           updatedAt: now
       };
 
-      await saveCrewRequest(newRequest);
+      try {
+          const result = await saveCrewRequest(newRequest);
+          if (!result.success) throw new Error(result.error || 'Anfrage konnte nicht gespeichert werden.');
+      } catch (error) {
+          console.error('Workspace: Anfrage konnte nicht gesendet werden.', error);
+          alert('Die Anfrage konnte nicht gesendet werden. Bitte versuche es erneut.');
+          return;
+      }
       setRequests(current => [
           newRequest,
           ...current
       ]);
-      const eventList = await getEvents();
-      setEvents(filterWorkspaceEvents(eventList));
+      try {
+          setEvents(await getWorkspaceEvents());
+      } catch (error) {
+          console.error('Workspace: Events konnten nach der Anfrage nicht aktualisiert werden.', error);
+          alert('Die Anfrage wurde gesendet, aber die Events konnten nicht aktualisiert werden.');
+          return;
+      }
 
-      alert(`Anfrage an ${profile.name} gesendet`);
+      alert(`Anfrage an ${name} gesendet`);
   };
 
   const handleWithdrawRequest = async (profile) => {
@@ -644,8 +744,7 @@ export default function ProjectWorkspace({
                   request.requestId !== targetRequest.requestId
           )
       );
-      const eventList = await getEvents();
-      setEvents(filterWorkspaceEvents(eventList));
+      setEvents(await getWorkspaceEvents());
       alert(
           `Anfrage an ${profile.name} zurückgezogen`
       );
@@ -663,6 +762,8 @@ export default function ProjectWorkspace({
         onEventSelect={handleEventSelect}
         onProfileSelect={handleProfileSelect}
         activeEvent={activeEventRef}
+        showVotingTab={ownsActiveVoting}
+        showChecklistTab={ownsActiveEvent}
         profiles={profiles}
         favoriteIds={favoriteIds}
         profileStatuses={profileStatuses}
@@ -671,6 +772,7 @@ export default function ProjectWorkspace({
         activeTab={activeTab}
         onTabChange={handleTabChange}
         promotionCheckRef={setPromotionCheckTarget}
+        votingContentRef={setVotingContentTarget}
         selectedDocument={selectedDocument}
         setSelectedDocument={setSelectedDocument}
         hasCommunicationUnread={hasCommunicationUnread}
@@ -680,20 +782,27 @@ export default function ProjectWorkspace({
       <div className="workspace-main">
         <header className="workspace-header">
           <EventInfoBlock event={activeEvent} crew={crew} profiles={profiles} requests={requests} />
+          {votingRefreshError && (
+            <p role="alert" className="m-4 text-sm text-rose-300">
+              {votingRefreshError}
+            </p>
+          )}
         </header>
         <div className="workspace-workbench">
-          <button
-            type="button"
-            className="workspace-collapse-toggle workspace-collapse-toggle--right"
-            aria-expanded={!rightCollapsed}
-            aria-label={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
-            title={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
-            onClick={() => setRightCollapsed((value) => !value)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={rightCollapsed ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
-            </svg>
-          </button>
+          {activeTab !== 'checklist' && (
+            <button
+              type="button"
+              className="workspace-collapse-toggle workspace-collapse-toggle--right"
+              aria-expanded={!rightCollapsed}
+              aria-label={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
+              title={rightCollapsed ? 'Details einblenden' : 'Details ausblenden'}
+              onClick={() => setRightCollapsed((value) => !value)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d={rightCollapsed ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
+              </svg>
+            </button>
+          )}
           {activeEvent && (
             <div
               className="workspace-communication"
@@ -707,6 +816,14 @@ export default function ProjectWorkspace({
           )}
           {activeTab === 'budget' && (
               <BudgetPlanner />
+          )}
+          {activeTab === 'checklist' && ownsActiveEvent && (
+            <ChecklistTab
+              key={activeEvent.id}
+              event={activeEvent}
+              onSave={handleChecklistSave}
+              saving={savingChecklistIds.includes(String(activeEvent.id))}
+            />
           )}
           {activeTab === 'documents' && (
             <div
@@ -920,7 +1037,25 @@ export default function ProjectWorkspace({
               />
             </div>
           )}
-          {activeTab !== 'promotion' && (
+          {activeTab === 'voting' && ownsActiveVoting && (
+            <WorkspaceVoting
+              key={activeEvent.id}
+              event={activeEvent}
+              profileId={profileId}
+              onBack={() => setActiveTab('events')}
+              onLogin={onLogin}
+              onRefresh={refreshWorkspaceVotings}
+              onPortfolioOpen={handlePortfolioOpen}
+              onSheetOpen={handleSheetOpen}
+              profiles={profiles}
+              favoriteIds={favoriteIds}
+              profileStatuses={profileStatuses}
+              onProfileOpen={handleProfileOpen}
+              onShowDetails={() => setRightCollapsed(false)}
+              contentTarget={votingContentTarget}
+            />
+          )}
+          {activeTab !== 'promotion' && activeTab !== 'voting' && activeTab !== 'checklist' && (
             <WorkspaceDetailsPanel
                 selectedDocument={selectedDocument}
                 activeTab={activeTab}
@@ -1083,7 +1218,10 @@ export default function ProjectWorkspace({
               onCreateEvent={(newEvent) => {
                 handleEventCreationClose();
                 // Reload events
-                getEvents().then(data => setEvents(filterWorkspaceEvents(data))).catch(() => {});
+                getWorkspaceEvents().then(setEvents).catch((error) => {
+                  console.error('Workspace: Events konnten nicht neu geladen werden.', error);
+                  setLoadError('Die Events konnten nicht neu geladen werden.');
+                });
               }}
             />
           </div>

@@ -18,6 +18,8 @@ export default function PromotionTab({
   promoData,
   setPromoData,
   isOwner,
+  canEdit = isOwner,
+  promotionRestriction = '',
   saveError,
   promotionDate,
   promotionDateValid,
@@ -147,6 +149,9 @@ export default function PromotionTab({
               Nur der Veranstalter kann die Promotion bearbeiten.
             </p>
           )}
+          {isOwner && promotionRestriction && (
+            <p className="text-sm text-amber-400 mt-1" role="status">{promotionRestriction}</p>
+          )}
           {saveError && (
             <p className="workspace-promotion__error mt-2 text-sm text-rose-400" role="alert">
               {saveError}
@@ -154,7 +159,7 @@ export default function PromotionTab({
           )}
         </div>
 
-        <fieldset disabled={!isOwner} className="space-y-6 disabled:opacity-75">
+        <fieldset disabled={!canEdit} className="space-y-6 disabled:opacity-75">
           {/* 1. BASISDATEN & ZEITPLAN */}
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
             <h3 className="text-sm font-mono uppercase tracking-widest text-cyan-400 font-bold">
@@ -418,7 +423,7 @@ export default function PromotionTab({
 
               <div className="workspace-promotion__field--full space-y-3">
                 <span className={labelClass}>Fan-Annehmlichkeiten</span>
-                <AmenitySelector promoData={promoData} setPromoData={setPromoData} disabled={!isOwner} />
+                <AmenitySelector promoData={promoData} setPromoData={setPromoData} disabled={!canEdit} />
                 <label className={labelClass}>
                   <span>Weitere Annehmlichkeiten / Specials</span>
                   <textarea

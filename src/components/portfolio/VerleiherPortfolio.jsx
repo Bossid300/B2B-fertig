@@ -5,6 +5,7 @@ import PortfolioActionBar from './shared/PortfolioActionBar';
 import VerleiherSheet from '../sheets/VerleiherSheet'; // Passe den Pfad bei Bedarf an
 import SheetRouter from '../sheets/SheetRouter';
 import { DownloadVerleiherPdfButton } from './VerleiherPortfolioPdf';
+import { ownTechniciansLabel } from '../../utils/ownTechnicians';
 
 export default function VerleiherPortfolio({
   profile,
@@ -45,6 +46,7 @@ export default function VerleiherPortfolio({
   }
 
   const companyName = profile?.Klarname || profile?.name || 'STAGE & TECH RENTAL';
+  const techniciansLabel = ownTechniciansLabel(profile);
   const heroImage = profile?.avatarUrl || profile?.slide1_url || profile?.gallery_slot1_url;
   
   const galleryImages = [1, 2, 3, 4]
@@ -152,12 +154,12 @@ export default function VerleiherPortfolio({
           </div>
 
           {/* Rechtes Hero-Visual */}
-          <div className="lg:col-span-8 relative min-h-[480px] bg-zinc-900 flex flex-col justify-end">
+          <div className="lg:col-span-8 relative min-h-[480px] overflow-hidden bg-zinc-900 flex flex-col justify-end">
             {heroImage ? (
               <img
                 src={heroImage}
                 alt={companyName}
-                className="absolute inset-0 w-full h-full object-cover object-center"
+                className="absolute left-0 top-1/2 w-full h-auto -translate-y-1/2"
               />
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-zinc-600 uppercase tracking-widest text-sm">
@@ -170,7 +172,7 @@ export default function VerleiherPortfolio({
               <p className="text-amber-400 text-xs uppercase tracking-[0.35em] font-semibold mb-2">
                 {profile?.category || 'Professioneller Materialverleih'}
               </p>
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white uppercase leading-none">
+              <h1 className="text-3xl sm:text-4xl xl:text-[2.75rem] break-words font-black tracking-tight text-white uppercase leading-none">
                 {companyName}
               </h1>
               {profile?.description && (
@@ -211,11 +213,11 @@ export default function VerleiherPortfolio({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 mb-8 items-start">
-                <div className="sm:col-span-5 aspect-[3/4] bg-zinc-100 overflow-hidden">
+                <div className="sm:col-span-5 aspect-[3/4] flex items-center bg-zinc-100 overflow-hidden">
                   <img
                     src={galleryImages[0]?.url || heroImage}
                     alt={companyName}
-                    className="w-full h-full object-cover"
+                    className="w-full h-auto"
                   />
                 </div>
                 <div className="sm:col-span-7 space-y-3 text-sm">
@@ -236,6 +238,10 @@ export default function VerleiherPortfolio({
                     <span className="font-medium">
                       {profile?.verleiher_storage_area ? `${profile.verleiher_storage_area} m²` : '1.500 m²'}
                     </span>
+                  </div>
+                  <div className="border-b border-zinc-200 pb-2">
+                    <span className="block text-[10px] uppercase tracking-widest text-zinc-400">Eigene Techniker vorhanden</span>
+                    <span className="font-medium">{techniciansLabel}</span>
                   </div>
                 </div>
               </div>
@@ -263,11 +269,11 @@ export default function VerleiherPortfolio({
 
           {/* Rechts: Visual & Contents */}
           <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-between bg-zinc-50">
-            <div className="aspect-[16/10] w-full bg-zinc-900 overflow-hidden mb-8">
+            <div className="aspect-[16/10] w-full flex items-center bg-zinc-900 overflow-hidden mb-8">
               <img
                 src={galleryImages[1]?.url || heroImage}
                 alt="Rental Visual"
-                className="w-full h-full object-cover"
+                className="w-full h-auto"
               />
             </div>
 
@@ -392,6 +398,7 @@ export default function VerleiherPortfolio({
                   Prüf- & Logistikstandards
                 </span>
                 <ul className="space-y-1.5 text-sm text-zinc-300">
+                  <li>• Eigene Techniker vorhanden: {techniciansLabel}</li>
                   <li>• Elektrische Prüfung: {profile?.verleiher_electrical_inspection || 'DGUV-V3 Zerti-Check'}</li>
                   <li>• Motoren & Hebezeuge: {profile?.verleiher_motors_hoists || 'DGUV-V17/18 Sachkunde'}</li>
                   <li>• Verpackung: {profile?.verleiher_packaging || 'Standard-Truckmass Cases'}</li>

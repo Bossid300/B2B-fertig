@@ -120,8 +120,15 @@ export default function CalendarGrid({
           const dayPrivateFreeSpots = privateFreeSpots.filter((spot) => spot.spot_date === currentKey);
 
           const dayEvents =
-            activeFilter === 'all' || activeFilter === 'events'
+            activeFilter === 'all' ||
+            activeFilter === 'events' ||
+            activeFilter === 'voting'
               ? events.filter((event) => {
+                  const isVotingEvent =
+                    (event.event_type || event.type) === 'voting';
+                  if (activeFilter === 'voting' && !isVotingEvent) return false;
+                  if (activeFilter === 'events' && isVotingEvent) return false;
+
                   const eventDate = parseEventDate(event.event_date);
                   return (
                     eventDate &&
@@ -156,8 +163,10 @@ export default function CalendarGrid({
               : []),
             ...dayEvents.map((ev) => ({
               key: `ev-${ev.id}`,
-              type: 'event',
-              label: isGuest ? 'Event' : ev.title || ev.name,
+              type: (ev.event_type || ev.type) === 'voting' ? 'voting' : 'event',
+              label: isGuest && (ev.event_type || ev.type) !== 'voting'
+                ? 'Event'
+                : ev.title || ev.name,
             })),
             ...dayFreeSpots.map((sp) => ({
               key: `sp-${sp.id}`,
@@ -230,6 +239,17 @@ export default function CalendarGrid({
                         <div
                           key={item.key}
                           className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-cyan-500/10 border-l-2 border-cyan-400 text-[10px] sm:text-[11px] text-cyan-200 truncate"
+                        >
+                          <span className="truncate font-medium">{item.label}</span>
+                        </div>
+                      );
+                    }
+
+                    if (item.type === 'voting') {
+                      return (
+                        <div
+                          key={item.key}
+                          className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/10 border-l-2 border-emerald-400 text-[10px] sm:text-[11px] text-emerald-200 truncate"
                         >
                           <span className="truncate font-medium">{item.label}</span>
                         </div>

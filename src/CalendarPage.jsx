@@ -4,7 +4,7 @@ import { freeSpotService } from './services/freeSpotService';
 import { getProfiles, saveCrewRequest } from './services/apiService';
 import { geocodeAddress, distanceKm } from './services/geoService';
 import { privateCalendarService } from './services/privateCalendarService';
-import { sameDay, dateKey, parseEventDate } from './calendarDates';
+import { sameDay, dateKey, parseEventDate, getCalendarMonthCounts } from './calendarDates';
 import { CalendarHeader, CalendarFilters } from './CalendarHeader';
 import CalendarGrid from './CalendarGrid';
 import CalendarDetails from './CalendarDetails';
@@ -56,6 +56,7 @@ export default function CalendarPage({
   setView,
   currentProfileId,
   currentProfileType,
+  currentProfile,
   isGuest = false,
 }) {
 
@@ -66,11 +67,14 @@ export default function CalendarPage({
   const [freeSpotsLoading, setFreeSpotsLoading] = useState(true);
 
   const [showFreeSpotForm, setShowFreeSpotForm] = useState(false);
+  const [showVotingForm, setShowVotingForm] = useState(false);
+  const [showVotingOverview, setShowVotingOverview] = useState(false);
   const [editingFreeSpot, setEditingFreeSpot] = useState(null);
 
   const [profiles, setProfiles] = useState([]);
   const [portfolioProfileId, setPortfolioProfileId] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [selectedVotingId, setSelectedVotingId] = useState(null);
   const [selectedFreeSpot, setSelectedFreeSpot] = useState(null);
   const [activeFreeSpotRequest, setActiveFreeSpotRequest] = useState(null);
   const [freeSpotRequestNote, setFreeSpotRequestNote] = useState('');
@@ -142,7 +146,7 @@ export default function CalendarPage({
   const detailPanelRef = useRef(null);
 
   useEffect(() => {
-    if (activeFilter !== 'private' || isGuest || !currentProfileId) return undefined;
+    if (isGuest || !currentProfileId) return undefined;
     const controller = new AbortController();
     const loadPrivateEntries = async () => {
       setPrivateData({ profileId: currentProfileId, status: 'loading', entries: [] });
@@ -165,8 +169,13 @@ export default function CalendarPage({
     };
     loadPrivateEntries();
     return () => controller.abort();
-  }, [activeFilter, currentProfileId, isGuest, privateRetry]);
+  }, [currentProfileId, isGuest, privateRetry]);
 
+  const privateStatus = isGuest || !currentProfileId
+    ? 'unavailable'
+    : privateData?.profileId === currentProfileId
+      ? privateData.status
+      : 'loading';
   const privateReady = activeFilter === 'private' && !isGuest &&
     privateData?.profileId === currentProfileId && privateData.status === 'ready';
   const privateEntries = privateReady ? privateData.entries : [];
@@ -213,6 +222,17 @@ export default function CalendarPage({
     () => createMonthGrid(currentMonth),
     [currentMonth]
   );
+
+  const monthCounts = useMemo(() => getCalendarMonthCounts({
+    month: currentMonth,
+    events,
+    freeSpots,
+    privateEntries: privateStatus === 'ready' ? privateData.entries : [],
+    isWithinRadius: (lat, lng) => {
+      if (!baseCoordinates?.lat || !baseCoordinates?.lng || !lat || !lng) return true;
+      return distanceKm(baseCoordinates.lat, baseCoordinates.lng, lat, lng) <= searchRadius;
+    },
+  }), [currentMonth, events, freeSpots, privateStatus, privateData, baseCoordinates, searchRadius]);
 
   const previousMonth = () => {
     setCurrentMonth(
@@ -263,8 +283,14 @@ export default function CalendarPage({
 
   const selectedDayEvents =
     activeFilter === 'all' ||
-    activeFilter === 'events'
+    activeFilter === 'events' ||
+    activeFilter === 'voting'
       ? events.filter((event) => {
+
+          const isVotingEvent =
+            (event.event_type || event.type) === 'voting';
+          if (activeFilter === 'voting' && !isVotingEvent) return false;
+          if (activeFilter === 'events' && isVotingEvent) return false;
 
           const eventDate =
             parseEventDate(event.event_date);
@@ -433,10 +459,27 @@ export default function CalendarPage({
     }
   };
 
+  const refreshVotingEvents = async () => {
+    const updatedEvents = await eventService.syncFromDb();
+    setEvents(updatedEvents.filter((event) => event && event.title));
+  };
+
+  const handleVotingPublished = async () => {
+    setShowVotingForm(false);
+    setActiveFilter('voting');
+    await refreshVotingEvents();
+  };
+
   return (
     <div className="min-h-screen bg-[#030816] text-white">
 
-      <CalendarHeader setView={setView} />
+      <CalendarHeader
+        monthCounts={monthCounts}
+        eventsLoading={eventsLoading}
+        freeSpotsLoading={freeSpotsLoading}
+        privateStatus={privateStatus}
+        onPrivateRetry={() => setPrivateRetry((value) => value + 1)}
+      />
 
       <main className="max-w-[1600px] mx-auto p-3 sm:p-6">
 
@@ -450,7 +493,8 @@ export default function CalendarPage({
           isGuest={isGuest}
           currentProfileType={currentProfileType}
           setShowFreeSpotForm={setShowFreeSpotForm}
-          setView={setView}
+          setShowVotingForm={setShowVotingForm}
+          setShowVotingOverview={setShowVotingOverview}
         />
         <CreateFreeSpotModal
           isGuest={isGuest}
@@ -507,6 +551,7 @@ export default function CalendarPage({
             selectedDayEvents={selectedDayEvents}
             selectedDayFreeSpots={selectedDayFreeSpots}
             setSelectedEvent={setSelectedEvent}
+            setSelectedVotingId={setSelectedVotingId}
             getFreeSpotOwner={getFreeSpotOwner}
             setSelectedFreeSpot={setSelectedFreeSpot}
             setPortfolioProfileId={setPortfolioProfileId}
@@ -536,8 +581,16 @@ export default function CalendarPage({
         selectedFreeSpot={selectedFreeSpot}
         setSelectedFreeSpot={setSelectedFreeSpot}
         currentProfileId={currentProfileId}
+        currentProfile={currentProfile}
         setEditingFreeSpot={setEditingFreeSpot}
         setShowFreeSpotForm={setShowFreeSpotForm}
+        showVotingForm={showVotingForm}
+        setShowVotingForm={setShowVotingForm}
+        showVotingOverview={showVotingOverview}
+        setShowVotingOverview={setShowVotingOverview}
+        onVotingPublished={handleVotingPublished}
+        onVotingCancelled={refreshVotingEvents}
+        onVotingClosed={refreshVotingEvents}
         setFreeSpots={setFreeSpots}
         activeFreeSpotRequest={activeFreeSpotRequest}
         setActiveFreeSpotRequest={setActiveFreeSpotRequest}
@@ -550,6 +603,8 @@ export default function CalendarPage({
         setFreeSpotRequestError={setFreeSpotRequestError}
         selectedEvent={selectedEvent}
         setSelectedEvent={setSelectedEvent}
+        selectedVotingId={selectedVotingId}
+        setSelectedVotingId={setSelectedVotingId}
         setView={setView}
         portfolioProfileId={portfolioProfileId}
         setPortfolioProfileId={setPortfolioProfileId}

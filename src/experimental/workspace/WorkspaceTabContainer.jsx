@@ -19,15 +19,20 @@ export default function WorkspaceTabContainer({
   activeTab,
   onTabChange,
   promotionCheckRef,
+  votingContentRef,
   selectedDocument,
   setSelectedDocument,
   hasCommunicationUnread = false,
   collapsed = false,
   onToggleCollapse,
+  showVotingTab = false,
+  showChecklistTab = false,
 }) {
   // Tabs sind immer sichtbar, aber nur Events sind vor der Eventöffnung aktiv
   const availableTabs = [
     { id: 'events', label: 'Meine Events', alwaysVisible: true },
+    { id: 'checklist', label: 'Checkliste', alwaysVisible: showChecklistTab },
+    { id: 'voting', label: 'Voting', alwaysVisible: showVotingTab },
     { id: 'promotion', label: 'Promotion', alwaysVisible: activeEvent },
     { id: 'crew', label: 'Crew', alwaysVisible: activeEvent },
     { id: 'communication', label: 'Kommunikation', alwaysVisible: activeEvent },
@@ -87,6 +92,7 @@ export default function WorkspaceTabContainer({
 
       <div className="workspace-tabs-content">
         <div ref={promotionCheckRef} style={{ display: activeTab === 'promotion' ? undefined : 'none' }} />
+        <div ref={votingContentRef} style={{ display: activeTab === 'voting' ? undefined : 'none' }} />
         {activeTab === 'events' && (
           <EventsTab
             events={events}

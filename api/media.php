@@ -270,6 +270,213 @@ function mediaServeEventBanner($pdo, $assetId)
     mediaRespond(404, ['success' => false, 'error' => 'Bannerbild nicht gefunden.']);
 }
 
+function mediaProfileAudioUrl($assetId)
+{
+    return '/api/media.php?profile_audio=' . rawurlencode($assetId);
+}
+
+function mediaServeProfileAudio($pdo, $assetId)
+{
+    if (!preg_match('/^[a-f0-9-]{36}$/i', $assetId)) {
+        mediaRespond(400, ['success' => false, 'error' => 'Ungültige Medien-ID.']);
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT ma.storage_key, ma.mime_type, p.profile_json
+        FROM media_assets ma
+        INNER JOIN media_usages mu ON mu.media_asset_id = ma.id
+        INNER JOIN profiles p
+            ON p.id = mu.entity_id
+           AND p.status = 'active'
+           AND BINARY p.id = BINARY ma.owner_profile_id
+        WHERE ma.id = :id
+          AND ma.media_type = 'audio'
+          AND ma.status = 'ready'
+          AND ma.deleted_at IS NULL
+          AND mu.entity_type = 'profile'
+          AND mu.usage_role = 'audio'
+          AND mu.visibility = 'public'
+          AND mu.deleted_at IS NULL
+    ");
+    $stmt->execute([':id' => $assetId]);
+    $usages = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $audioUrl = mediaProfileAudioUrl($assetId);
+
+    foreach ($usages as $usage) {
+        $profile = json_decode($usage['profile_json'] ?? '', true);
+        if (!is_array($profile)) {
+            continue;
+        }
+        foreach ($profile as $key => $value) {
+            if (
+                (preg_match('/^audio[1-4]_url$/', (string) $key) === 1 ||
+                    preg_match('/^album\\d+_track[1-4]_url$/', (string) $key) === 1) &&
+                $value === $audioUrl
+            ) {
+                $storageDirectory = mediaStorageDirectory();
+                $filePath = realpath($storageDirectory . DIRECTORY_SEPARATOR . $usage['storage_key']);
+                if (
+                    $filePath === false ||
+                    dirname($filePath) !== $storageDirectory ||
+                    !is_file($filePath)
+                ) {
+                    mediaRespond(404, ['success' => false, 'error' => 'Audiodatei ist nicht verfügbar.']);
+                }
+
+                $fileSize = filesize($filePath);
+                if ($fileSize === false || $fileSize < 1) {
+                    mediaRespond(404, ['success' => false, 'error' => 'Audiodatei ist nicht verfügbar.']);
+                }
+                $start = 0;
+                $end = $fileSize - 1;
+                $range = $_SERVER['HTTP_RANGE'] ?? '';
+                if ($range !== '') {
+                    if (preg_match('/^bytes=(\\d*)-(\\d*)$/', trim($range), $matches) !== 1) {
+                        header('Content-Range: bytes */' . $fileSize);
+                        http_response_code(416);
+                        exit;
+                    }
+                    if ($matches[1] === '') {
+                        $suffixLength = (int) $matches[2];
+                        if ($suffixLength < 1) {
+                            header('Content-Range: bytes */' . $fileSize);
+                            http_response_code(416);
+                            exit;
+                        }
+                        $start = max(0, $fileSize - $suffixLength);
+                    } else {
+                        $start = (int) $matches[1];
+                        if ($matches[2] !== '') {
+                            $end = min((int) $matches[2], $end);
+                        }
+                    }
+                    if ($start >= $fileSize || $start > $end) {
+                        header('Content-Range: bytes */' . $fileSize);
+                        http_response_code(416);
+                        exit;
+                    }
+                    http_response_code(206);
+                    header('Content-Range: bytes ' . $start . '-' . $end . '/' . $fileSize);
+                }
+
+                header('Content-Type: ' . $usage['mime_type']);
+                header('Content-Length: ' . ($end - $start + 1));
+                header('Accept-Ranges: bytes');
+                header('Content-Disposition: inline; filename="audio"');
+                header('Cache-Control: public, max-age=300');
+
+                $handle = fopen($filePath, 'rb');
+                if ($handle === false || fseek($handle, $start) !== 0) {
+                    mediaRespond(404, ['success' => false, 'error' => 'Audiodatei ist nicht verfügbar.']);
+                }
+                $remaining = $end - $start + 1;
+                while ($remaining > 0 && !feof($handle)) {
+                    $chunk = fread($handle, min(8192, $remaining));
+                    if ($chunk === false || $chunk === '') {
+                        break;
+                    }
+                    echo $chunk;
+                    $remaining -= strlen($chunk);
+                }
+                fclose($handle);
+                exit;
+            }
+        }
+    }
+
+    mediaRespond(404, ['success' => false, 'error' => 'Hörprobe nicht gefunden.']);
+}
+
+function mediaLinkProfileAudioAsset($pdo, $profileId, $authUserId)
+{
+    $input = json_decode(file_get_contents('php://input'), true);
+    $assetId = $input['media_asset_id'] ?? '';
+    if (!is_string($assetId) || !preg_match('/^[a-f0-9-]{36}$/i', $assetId)) {
+        mediaRespond(400, ['success' => false, 'error' => 'Ungültige Medien-ID.']);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $assetStmt = $pdo->prepare("
+            SELECT id
+            FROM media_assets
+            WHERE id = :id
+              AND owner_profile_id = :owner_profile_id
+              AND media_type = 'audio'
+              AND status = 'ready'
+              AND deleted_at IS NULL
+            LIMIT 1
+            FOR UPDATE
+        ");
+        $assetStmt->execute([
+            ':id' => $assetId,
+            ':owner_profile_id' => $profileId
+        ]);
+        if (!$assetStmt->fetchColumn()) {
+            $pdo->rollBack();
+            mediaRespond(404, [
+                'success' => false,
+                'error' => 'Eigene, aktive Audiodatei nicht gefunden.'
+            ]);
+        }
+
+        $usageStmt = $pdo->prepare("
+            SELECT id
+            FROM media_usages
+            WHERE media_asset_id = :media_asset_id
+              AND entity_type = 'profile'
+              AND entity_id = :entity_id
+              AND usage_role = 'audio'
+              AND deleted_at IS NULL
+            LIMIT 1
+            FOR UPDATE
+        ");
+        $usageStmt->execute([
+            ':media_asset_id' => $assetId,
+            ':entity_id' => $profileId
+        ]);
+        $usageId = $usageStmt->fetchColumn();
+
+        if ($usageId) {
+            $updateStmt = $pdo->prepare("
+                UPDATE media_usages
+                SET visibility = 'public'
+                WHERE id = :id
+            ");
+            $updateStmt->execute([':id' => $usageId]);
+        } else {
+            $insertStmt = $pdo->prepare("
+                INSERT INTO media_usages (
+                    id, media_asset_id, entity_type, entity_id, usage_role,
+                    visibility, created_by_auth_user_id
+                ) VALUES (
+                    :id, :media_asset_id, 'profile', :entity_id, 'audio',
+                    'public', :created_by_auth_user_id
+                )
+            ");
+            $insertStmt->execute([
+                ':id' => mediaUuid(),
+                ':media_asset_id' => $assetId,
+                ':entity_id' => $profileId,
+                ':created_by_auth_user_id' => $authUserId
+            ]);
+        }
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    mediaRespond(200, [
+        'success' => true,
+        'media_asset_id' => $assetId,
+        'audio_url' => mediaProfileAudioUrl($assetId)
+    ]);
+}
+
 function mediaSetAvatar($pdo, $profileId, $authUserId)
 {
     $input = json_decode(file_get_contents('php://input'), true);
@@ -393,6 +600,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['event_banner'])) {
     }
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['profile_audio'])) {
+    try {
+        mediaServeProfileAudio($pdo, (string) $_GET['profile_audio']);
+    } catch (Throwable $e) {
+        error_log('Media profile audio delivery error: ' . $e->getMessage());
+        mediaRespond(500, ['success' => false, 'error' => 'Hörprobe konnte nicht geladen werden.']);
+    }
+}
+
 mediaCheckRequestOrigin();
 [$profileId, $authUserId] = mediaRequireSession();
 
@@ -408,11 +624,18 @@ try {
 
         $stmt = $pdo->prepare("
             SELECT id, media_type, original_filename, mime_type, size_bytes, status, created_at
-            FROM media_assets
-            WHERE owner_profile_id = :owner_profile_id
-              AND status = 'ready'
-              AND deleted_at IS NULL
-            ORDER BY created_at DESC
+            FROM media_assets ma
+            WHERE ma.owner_profile_id = :owner_profile_id
+              AND ma.status = 'ready'
+              AND ma.deleted_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM media_usages event_banner_usage
+                  WHERE event_banner_usage.media_asset_id = ma.id
+                    AND event_banner_usage.entity_type = 'event'
+                    AND event_banner_usage.usage_role = 'banner'
+              )
+            ORDER BY ma.created_at DESC
         ");
         $stmt->execute([':owner_profile_id' => $profileId]);
 
@@ -487,6 +710,11 @@ try {
 
     if (($_GET['action'] ?? '') === 'set-avatar') {
         mediaSetAvatar($pdo, $profileId, $authUserId);
+    }
+
+    $isProfileAudio = ($_GET['action'] ?? '') === 'profile-audio';
+    if ($isProfileAudio && isset($_SERVER['CONTENT_TYPE']) && strpos($_SERVER['CONTENT_TYPE'], 'application/json') === 0) {
+        mediaLinkProfileAudioAsset($pdo, $profileId, $authUserId);
     }
 
     $isEventBanner = ($_GET['action'] ?? '') === 'event-banner';
@@ -576,6 +804,9 @@ try {
     if ($isEventBanner && $mediaType !== 'image') {
         mediaRespond(415, ['success' => false, 'error' => 'Bitte eine Bilddatei auswählen.']);
     }
+    if ($isProfileAudio && $mediaType !== 'audio') {
+        mediaRespond(415, ['success' => false, 'error' => 'Bitte eine Audiodatei auswählen.']);
+    }
     if ($upload['size'] < 1 || $upload['size'] > $maxBytes) {
         mediaRespond(413, [
             'success' => false,
@@ -610,7 +841,7 @@ try {
     }
 
     try {
-        if ($isEventBanner) {
+        if ($isEventBanner || $isProfileAudio) {
             $pdo->beginTransaction();
         }
         $stmt = $pdo->prepare("
@@ -673,6 +904,24 @@ try {
             }
             $pdo->commit();
         }
+        if ($isProfileAudio) {
+            $usageStmt = $pdo->prepare("
+                INSERT INTO media_usages (
+                    id, media_asset_id, entity_type, entity_id, usage_role,
+                    visibility, created_by_auth_user_id
+                ) VALUES (
+                    :id, :media_asset_id, 'profile', :entity_id, 'audio',
+                    'public', :created_by_auth_user_id
+                )
+            ");
+            $usageStmt->execute([
+                ':id' => mediaUuid(),
+                ':media_asset_id' => $assetId,
+                ':entity_id' => $profileId,
+                ':created_by_auth_user_id' => $authUserId
+            ]);
+            $pdo->commit();
+        }
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -693,6 +942,9 @@ try {
     ];
     if ($isEventBanner) {
         $asset['banner_url'] = '/api/media.php?event_banner=' . rawurlencode($assetId);
+    }
+    if ($isProfileAudio) {
+        $asset['audio_url'] = mediaProfileAudioUrl($assetId);
     }
 
     mediaRespond(201, ['success' => true, 'asset' => $asset]);

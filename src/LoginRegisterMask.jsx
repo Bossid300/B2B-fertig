@@ -273,7 +273,8 @@ export default function LoginRegisterMask({ isRegisteringInitial, onLoginSuccess
     const newProfile = {
       id: generatedId,
       name: 'Neues Mitglied',
-      role: regRole
+      role: regRole,
+      ...(regRole === 'Verleiher' ? { has_own_technicians: false } : {})
     };
 
     const referrer =
@@ -292,6 +293,7 @@ export default function LoginRegisterMask({ isRegisteringInitial, onLoginSuccess
         id: generatedId,
         name: '',
         role: regRole,
+        ...(regRole === 'Verleiher' ? { has_own_technicians: false } : {}),
         city: '',
         bio: '',
         avatarUrl: '',

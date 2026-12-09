@@ -93,6 +93,13 @@ try {
         exit;
     }
 
+    if ($row['request_type'] === 'voting_invitation') {
+        $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'Voting-Einladungen müssen über das Voting beantwortet werden.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     $json = [];
 
     if (!empty($row['request_json'])) {

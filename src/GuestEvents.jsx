@@ -4,6 +4,7 @@ import EventCard from './components/cards/EventCard';
 import { eventService } from './services/eventService';
 import { distanceKm, geocodeAddress } from './services/geoService';
 import { getProfilesDb } from './services/apiService';
+import { matchesGuestEventCategory } from './guestEventFilters.js';
 import SearchMap from './components/maps/SearchMap';
 import EventPromotionView from './components/EventPromotionView';
 
@@ -118,7 +119,7 @@ useEffect(() => {
 
 
 
-  const CATEGORIES_LIST = ['Alle', 'Konzerte', 'Festivals', 'Club-Gigs', 'B2B-Messen'];
+  const CATEGORIES_LIST = ['Alle', 'Konzerte', 'Festivals', 'Club-Gigs', 'B2B-Messen', 'Voting'];
 
   // 🗺️ DIE LIVE-ENTFERNUNGSMATRIX (Exakt identisch zum SearchExplorer von eurer Heimatbasis Braunau)
 
@@ -151,29 +152,7 @@ useEffect(() => {
       event.id?.toLowerCase().includes(searchValue) ||
       event.eventId?.toLowerCase().includes(searchValue);
 
-    const eventCategory =
-      event.category ||
-      event.promotionData?.category ||
-      event.type ||
-      event.event_type ||
-      '';
-
-    const matchesCategory =
-      selectedCategory === 'Alle' ||
-
-      (selectedCategory === 'Konzerte' &&
-        eventCategory === 'Konzert') ||
-
-      (selectedCategory === 'Festivals' &&
-        eventCategory === 'Festival') ||
-
-      (selectedCategory === 'Club-Gigs' &&
-        eventCategory === 'Clubshow') ||
-
-      (selectedCategory === 'B2B-Messen' &&
-        eventCategory === 'Messe');
-        
-    eventCategory === selectedCategory;
+    const matchesCategory = matchesGuestEventCategory(event, selectedCategory);
 
     const hasCoordinates =
       baseCoordinates?.lat != null &&

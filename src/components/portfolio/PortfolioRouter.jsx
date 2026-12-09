@@ -13,9 +13,13 @@ import OrganizerPortfolio from './OrganizerPortfolio';
 import SecurityPortfolio from './SecurityPortfolio';
 import VerleiherPortfolio from './VerleiherPortfolio';
 import { getRoleSheet } from '../sheets/roleSheetMap';
+import { getPortfolioVisibleProfile } from './portfolioVisibility';
 
+/**
+ * @param {{ profileId?: string | number | null, onBack?: () => void, setView?: (view: string) => void, printMode?: boolean }} props
+ */
 export default function PortfolioRouter({
-profileId = null,
+  profileId = null,
   onBack,
   setView,
   printMode = false
@@ -39,14 +43,14 @@ profileId = null,
           const profileData = p.profile_json
             ? JSON.parse(p.profile_json)
             : p;
-          return profileData.id === activeProfileId;
+          return String(profileData.id) === String(activeProfileId);
         });
 
         if (found) {
           const loadedProfile = found.profile_json
             ? JSON.parse(found.profile_json)
             : found;
-          setProfile(loadedProfile);
+          setProfile(getPortfolioVisibleProfile(loadedProfile));
         }
       })
       .catch(error => {

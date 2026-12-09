@@ -3,7 +3,7 @@ const API_BASE = '/api';
 import {
   getProfilesDb,
   saveEvent as saveEventDb
-} from './apiService';
+} from './apiService.js';
 
 const EVENTS_KEY = 'gigsda_events';
 
@@ -83,7 +83,45 @@ export const eventService = {
     );
   },
 
-  async saveEvent(event) {
+  async saveEvent(event, { updateOnly = false, promotionOnly = false, promotionDateChanged = false } = {}) {
+    if (promotionOnly) {
+      try {
+        const payload = {
+          id: event.id,
+          type: 'voting',
+          updateOnly: true,
+          promotionOnly: true,
+          promotionData: event.promotionData,
+          venueName: event.venueName,
+          venue: event.venue,
+          street: event.street,
+          zip: event.zip,
+          city: event.city,
+          lat: event.lat,
+          lng: event.lng,
+          ...(promotionDateChanged ? {
+            event_date: event.event_date,
+            displayDate: event.displayDate
+          } : {})
+        };
+        const result = await saveEventDb(payload);
+        if (result?.success && result.event) {
+          const events = this.getEvents();
+          const savedEvent = { ...event, ...result.event };
+          this.saveEvents(events.some((item) => String(item.id) === String(event.id))
+            ? events.map((item) => String(item.id) === String(event.id) ? { ...item, ...savedEvent } : item)
+            : [savedEvent, ...events]);
+          return { ...result, event: savedEvent };
+        }
+        return result?.success
+          ? { success: false, error: 'Der Server hat das aktualisierte Event nicht zurückgegeben.' }
+          : result;
+      } catch (error) {
+        console.error('EVENTSERVICE PROMOTION SAVE FEHLER', error);
+        return { success: false, error };
+      }
+    }
+
     const events =
       this.getEvents();
 
@@ -127,7 +165,10 @@ export const eventService = {
     try {
       const result =
         await saveEventDb(
-          prepareEventForDb(event)
+          {
+            ...prepareEventForDb(event),
+            ...(updateOnly ? { updateOnly: true } : {})
+          }
         );
 
       return result;

@@ -214,8 +214,19 @@
   background: rgba(15, 23, 42, 0.9);
 }
 
+.workspace-source-card.is-selected,
+.workspace-source-card.is-selected:hover {
+  border-color: #22d3ee;
+  background: rgba(8, 145, 178, 0.2);
+}
+
 .workspace-source-card:active {
   cursor: grabbing;
+}
+
+.workspace-source-card--no-drag,
+.workspace-source-card--no-drag:active {
+  cursor: pointer;
 }
 
 .workspace-source-card__wrapper {
@@ -548,6 +559,12 @@
   border: 1px solid var(--workspace-border);
   border-radius: 10px;
   backdrop-filter: blur(4px);
+}
+
+.workspace-voting__toolbar {
+  flex-wrap: wrap;
+  margin: 16px 16px 0;
+  scroll-margin-top: 64px;
 }
 
 .workspace-canvas__sort-btn {
@@ -1770,6 +1787,103 @@
   overflow-x: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.workspace-checklist {
+  flex: 1;
+  min-width: 0;
+  padding: 32px;
+}
+
+.workspace-checklist h2 {
+  margin: 0 0 20px;
+  color: #e2e8f0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.workspace-checklist__items {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+}
+
+.workspace-checklist__items[hidden] {
+  display: none;
+}
+
+.workspace-checklist__group {
+  max-width: 560px;
+  margin-bottom: 12px;
+}
+
+.workspace-checklist__group-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  background: var(--workspace-panel);
+}
+
+.workspace-checklist__group h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #67e8f9;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.workspace-checklist__group h3 button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-checklist__group h3 svg {
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+  transition: transform 150ms ease;
+}
+
+.workspace-checklist__group h3 svg.is-expanded {
+  transform: rotate(0);
+}
+
+.workspace-checklist__group .workspace-checklist__items:not([hidden]) {
+  margin-top: 10px;
+  margin-left: 20px;
+}
+
+.workspace-checklist__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  background: var(--workspace-panel);
+  cursor: pointer;
+}
+
+.workspace-checklist__item input,
+.workspace-checklist__group-header input {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  accent-color: #22d3ee;
+}
+
+.workspace-checklist__error {
+  margin: 0 0 16px;
+  color: #fca5a5;
 }
 
 .workspace-tab-panel {

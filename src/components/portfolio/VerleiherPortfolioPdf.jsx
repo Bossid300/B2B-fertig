@@ -8,6 +8,7 @@ import {
   StyleSheet,
   PDFDownloadLink
 } from '@react-pdf/renderer';
+import { ownTechniciansLabel } from '../../utils/ownTechnicians';
 
 const getSafeImageUrl = (url) => {
   if (!url) return null;
@@ -366,6 +367,7 @@ const styles = StyleSheet.create({
 
 export function VerleiherPortfolioDocument({ profile, references = [] }) {
   const companyName = profile?.Klarname || profile?.name || 'STAGE & TECH RENTAL';
+  const techniciansLabel = ownTechniciansLabel(profile);
   const heroImage = getSafeImageUrl(profile?.avatarUrl || profile?.slide1_url || profile?.gallery_slot1_url);
   
   const galleryImages = [1, 2, 3, 4]
@@ -486,6 +488,10 @@ export function VerleiherPortfolioDocument({ profile, references = [] }) {
                   <Text style={styles.factValue}>
                     {profile?.verleiher_storage_area ? `${profile.verleiher_storage_area} m²` : '1.500 m²'}
                   </Text>
+                </View>
+                <View style={styles.factItem}>
+                  <Text style={styles.factLabel}>Eigene Techniker vorhanden</Text>
+                  <Text style={styles.factValue}>{techniciansLabel}</Text>
                 </View>
               </View>
             </View>
@@ -639,6 +645,7 @@ export function VerleiherPortfolioDocument({ profile, references = [] }) {
             <Text style={{ fontSize: 7.5, color: '#fbbf24', letterSpacing: 1.5, marginTop: 6, marginBottom: 4 }}>
               PRÜF- & LOGISTIKSTANDARDS
             </Text>
+            <Text style={{ fontSize: 8.5, color: '#d4d4d8', marginBottom: 2 }}>• Eigene Techniker vorhanden: {techniciansLabel}</Text>
             <Text style={{ fontSize: 8.5, color: '#d4d4d8', marginBottom: 2 }}>• Elektrische Prüfung: {profile?.verleiher_electrical_inspection || 'DGUV-V3'}</Text>
             <Text style={{ fontSize: 8.5, color: '#d4d4d8', marginBottom: 2 }}>• Motoren & Hebezeuge: {profile?.verleiher_motors_hoists || 'DGUV-V17/18'}</Text>
             <Text style={{ fontSize: 8.5, color: '#d4d4d8', marginBottom: 2 }}>• Verpackung: {profile?.verleiher_packaging || 'Standard-Truckmass Cases'}</Text>

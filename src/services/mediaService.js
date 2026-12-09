@@ -66,6 +66,39 @@ export async function uploadEventBanner(file, eventId) {
   return postMediaFile(file, eventId);
 }
 
+export async function uploadProfileAudio(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${MEDIA_API}?action=profile-audio`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    body: formData
+  });
+
+  const data = await readResponse(response);
+  return data.asset;
+}
+
+export async function attachProfileAudioAsset(assetId) {
+  const response = await fetch(`${MEDIA_API}?action=profile-audio`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      media_asset_id: assetId
+    })
+  });
+
+  return readResponse(response);
+}
+
+export function getProfileAudioUrl(assetId) {
+  return `${MEDIA_API}?profile_audio=${encodeURIComponent(assetId)}`;
+}
+
 export function getMediaDownloadUrl(assetId) {
   return `${MEDIA_API}?id=${encodeURIComponent(assetId)}`;
 }

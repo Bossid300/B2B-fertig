@@ -23,6 +23,8 @@ import SearchExplorer from './SearchExplorer.jsx';
 
 import CalendarPage from './CalendarPage';
 import VotingPage from './VotingPage';
+import VotingCreatePage from './pages/voting/VotingCreatePage';
+import VotingDetailPage from './pages/voting/VotingDetailPage';
 
 import GuestProjectsPage from './GuestProjectsPage';
 
@@ -79,6 +81,7 @@ import GigsdaPass from "./components/GigsdaPass";
 import PassPrintPage from './components/prints/PassPrintPage';
 import PassChallengePage from "./pages/PassChallengePage";
 import ChallengePrintPage from "./components/prints/ChallengePrintPage";
+import FlyerPrintPage from './components/prints/FlyerPrintPage';
 
 import { eventService } from './services/eventService';
 import { progressService } from './services/progressService';
@@ -109,6 +112,8 @@ const PATH_VIEWS = {
   '/portfolios': 'radar',
   '/calendar': 'calendar',
   '/voting': 'freeSpotVoting',
+  '/voting/create': 'freeSpotVotingCreate',
+  '/flyer': 'flyerPrint',
   '/workspace-test': 'workspaceTest',
   '/stage-planner-test': 'stagePlannerTest',
   '/impressum': 'impressum',
@@ -123,6 +128,8 @@ const VIEW_PATHS = {
   radar: '/portfolios',
   calendar: '/calendar',
   freeSpotVoting: '/voting',
+  freeSpotVotingCreate: '/voting/create',
+  flyerPrint: '/flyer',
   workspaceTest: '/workspace-test',
   stagePlannerTest: '/stage-planner-test',
   impressum: '/impressum',
@@ -156,6 +163,20 @@ const getSheetIdFromPath = (path) => {
   }
 };
 
+const getVotingIdFromPath = (path) => {
+  const normalizedPath = normalizePath(path);
+  if (normalizedPath === '/voting/create') return null;
+
+  const match = normalizedPath.match(/^\/voting\/([^/]+)$/);
+  if (!match) return null;
+
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+};
+
 
 
 export default function App() {
@@ -171,6 +192,10 @@ function GigsdaApp() {
   const printChallengeId =
     new URLSearchParams(window.location.search)
       .get("printChallenge");
+  const [editingVotingDraft, setEditingVotingDraft] = useState(null);
+  const [selectedVotingId, setSelectedVotingId] = useState(() =>
+    getVotingIdFromPath(window.location.pathname)
+  );
     if (printChallengeId) {
       return (
         <ChallengePrintPage
@@ -189,7 +214,7 @@ function GigsdaApp() {
   const checkPendingRequests = async () => {
     try {
       const dbRequests =
-        await getCrewRequests();
+        await getCrewRequests({ includeVotingInvitations: true });
 
       const currentUserName =
         (localStorage.getItem('gigsda_user_name') || '')
@@ -620,6 +645,10 @@ useEffect(() => {
       return 'portfolioRouter';
     }
 
+    if (getVotingIdFromPath(window.location.pathname)) {
+      return 'freeSpotVotingDetail';
+    }
+
     return (
       PATH_VIEWS[normalizePath(window.location.pathname)] ||
       localStorage.getItem('gigsda_current_view') ||
@@ -628,26 +657,38 @@ useEffect(() => {
   });
   const [landingSearchParams, setLandingSearchParams] = useState(null);
 
-  const setView = (newView) => {
-    if (newView !== 'radar') {
+  const setView = (newView, detailVotingId) => {
+    const votingId =
+      newView === 'freeSpotVotingDetail'
+        ? String(detailVotingId || selectedVotingId || '')
+        : '';
+    const nextView =
+      newView === 'freeSpotVotingDetail' && !votingId
+        ? 'freeSpotVoting'
+        : newView;
+
+    setSelectedVotingId(votingId || null);
+    if (nextView !== 'radar') {
       setLandingSearchParams(null);
     }
-    localStorage.setItem('gigsda_current_view', newView);
+    localStorage.setItem('gigsda_current_view', nextView);
     const portfolioId = localStorage.getItem('gigsda_portfolio_profile');
     const sheetId = localStorage.getItem('gigsda_sheet_profile');
     const path =
-      newView === 'portfolioRouter' && portfolioId
+      nextView === 'freeSpotVotingDetail'
+        ? `/voting/${encodeURIComponent(votingId)}`
+        : nextView === 'portfolioRouter' && portfolioId
         ? `/portfolio/${encodeURIComponent(portfolioId)}`
-        : newView === 'sheetRouter' && sheetId
+        : nextView === 'sheetRouter' && sheetId
           ? `/sheet/${encodeURIComponent(sheetId)}`
-        : VIEW_PATHS[newView] || '/';
+        : VIEW_PATHS[nextView] || '/';
     if (
       window.location.pathname !== path ||
-      window.history.state?.view !== newView
+      window.history.state?.view !== nextView
     ) {
-      window.history.pushState({ view: newView }, '', path);
+      window.history.pushState({ view: nextView }, '', path);
     }
-    setViewWithStorage(newView);
+    setViewWithStorage(nextView);
   };
 
   useEffect(() => {
@@ -828,11 +869,16 @@ useEffect(() => {
         localStorage.setItem('gigsda_portfolio_profile', portfolioId);
       }
 
+      const votingId = getVotingIdFromPath(window.location.pathname);
+      setSelectedVotingId(votingId);
+
       const nextView = sheetId
         ? 'sheetRouter'
         : portfolioId
           ? 'portfolioRouter'
-        : event.state?.view ||
+          : votingId
+            ? 'freeSpotVotingDetail'
+            : event.state?.view ||
           PATH_VIEWS[normalizePath(window.location.pathname)] ||
           'landing';
       if (nextView !== 'radar') {
@@ -1002,7 +1048,7 @@ useEffect(() => {
       selection:text-slate-950 antialiased overflow-x-hidden flex flex-col justify-between font-mono">
  
       {/* BACKGROUND GLOW */}
-      {!isSheetPrintRoute && !isPortfolioPrintRoute && (
+      {!isSheetPrintRoute && !isPortfolioPrintRoute && view !== 'flyerPrint' && (
         <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-full pointer-events-none z-0 overflow-hidden">
           <div className="absolute top-[-10%] left-[-20%] w-[60%] aspect-square rounded-full bg-purple-900/10 blur-[120px]" />
           <div className="absolute top-[20%] right-[-20%] w-[50%] aspect-square rounded-full bg-cyan-900/10 blur-[120px]" />
@@ -1014,7 +1060,7 @@ useEffect(() => {
         {/* NAVIGATIONSMENÜ & LOGO-HEADER                                             */}
         {/* ========================================================================= */}
         {/* 🌌 TEMPORÄRER VERGLEICHS-HEADER: KOMPLETT FLACH UND TIEFSCHWARZ OHNE NEON-RAHMEN */}
-        {!isStandaloneSheetRoute && !isPortfolioPrintRoute && (
+        {!isStandaloneSheetRoute && !isPortfolioPrintRoute && view !== 'flyerPrint' && (
         <header className="fixed top-0 left-0 right-0 z-50 bg-[#0b0f19] border-b border-slate-900/60 shadow-lg font-mono">
           <div className="w-full bg-[#0b0f19]/95 backdrop-blur-md rounded-b-[14px]">
             {/* 🚨 DANIELS ORIGINALER ZENTRIER-CONTAINER: REPARIERT DAS LAYOUT DER RESTLICHEN SEITE! */}
@@ -1069,7 +1115,7 @@ useEffect(() => {
         {/* ========================================================================= */}
         {/* MAIN ROUTER PORT                                                          */}
         {/* ========================================================================= */}
-        <main className={`w-full ${isStandaloneSheetRoute || isPortfolioPrintRoute ? '' : 'pt-13'} min-h-screen bg-[#070913] text-white`}>
+        <main className={`w-full ${isStandaloneSheetRoute || isPortfolioPrintRoute || view === 'flyerPrint' ? '' : 'pt-13'} min-h-screen bg-[#070913] text-white`}>
           {eventLinkError && (
             <p role="alert" className="mx-auto max-w-4xl px-6 py-4 text-red-300">
               {eventLinkError}
@@ -1121,6 +1167,10 @@ useEffect(() => {
           {/* 📑 GAST-WEICHE 1: WAS IST GIGSDA? */}
           {view === 'whatIsGigsda' && (
             <WhatIsGigsda setView={setView} />
+          )}
+
+          {view === 'flyerPrint' && (
+            <FlyerPrintPage />
           )}
           
           {/* 🎫 GAST-EVENTS ROUTE: SCHALTET DIE ÖFFENTLICHE EVENT-LISTE FREI */}
@@ -1424,7 +1474,7 @@ useEffect(() => {
           )}
 
           {view === 'workspaceTest' && (
-            <ProjectWorkspace />
+            <ProjectWorkspace onLogin={() => setView('login')} />
           )}
  
           {view === 'stagePlannerTest' && (
@@ -1441,7 +1491,7 @@ useEffect(() => {
           )}
 
           {view === 'workspace' && isLoggedIn && (
-            <ProjectWorkspace />
+            <ProjectWorkspace onLogin={() => setView('login')} />
           )}
 
           {/* 🎛️ REALTIME B2B RIDER & GEWERKE EXPRESS-PIPELINE (IMMUN GEGEN ID-FEHLER!) */}
@@ -1722,12 +1772,53 @@ useEffect(() => {
               setView={setView}
               currentProfileId={currentProfile?.id}
               currentProfileType={currentProfile?.role}
+              currentProfile={currentProfile}
               isGuest={!currentProfile?.id}
             />
           )}
 
           {view === 'freeSpotVoting' && (
-            <VotingPage setView={setView} />
+            <VotingPage
+              profileId={currentProfile?.id}
+              onCreateVoting={() => {
+                setEditingVotingDraft(null);
+                setView('freeSpotVotingCreate');
+              }}
+              onOpenDraft={(draft) => {
+                setEditingVotingDraft(draft);
+                setView('freeSpotVotingCreate');
+              }}
+              onViewVoting={(voting) => setView('freeSpotVotingDetail', voting.id)}
+              onOpenVoting={(voting) => {
+                setEditingVotingDraft(voting);
+                setView('freeSpotVotingCreate');
+              }}
+              profileType={currentProfile?.role}
+            />
+          )}
+
+          {view === 'freeSpotVotingDetail' && selectedVotingId && (
+            <VotingDetailPage
+              votingId={selectedVotingId}
+              profile={currentProfile}
+              onBack={() => setView('freeSpotVoting')}
+              onLogin={() => setView('login')}
+            />
+          )}
+
+          {view === 'freeSpotVotingCreate' && (
+            <VotingCreatePage
+              profileId={currentProfile?.id}
+              draft={editingVotingDraft}
+              onPublished={() => {
+                setEditingVotingDraft(null);
+                setView('freeSpotVoting');
+              }}
+              onBack={() => {
+                setEditingVotingDraft(null);
+                setView('freeSpotVoting');
+              }}
+            />
           )}
 
           {view === "resetPassword" && (
@@ -1807,7 +1898,7 @@ useEffect(() => {
         </main>
  
 
-        {!isStandaloneSheetRoute && !isPortfolioPrintRoute && <Footer setView={setView} />}
+        {!isStandaloneSheetRoute && !isPortfolioPrintRoute && view !== 'flyerPrint' && <Footer setView={setView} />}
 
 
         {/* ========================================================================= */}

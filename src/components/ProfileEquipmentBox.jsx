@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Truck, Plus, X, Save, Eye, EyeOff, Wrench } from 'lucide-react';
-import { saveProfile } from '../services/apiService';
-import { getProfilesDb } from '../services/apiService';
+import { saveProfile, getProfilesDb } from '../services/apiService';
 
 export default function ProfileEquipmentBox({ currentProfileId, isOwner }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -9,237 +8,313 @@ export default function ProfileEquipmentBox({ currentProfileId, isOwner }) {
   const [profileData, setProfileData] = useState(null);
   const [showEquipment, setShowEquipment] = useState(true);
   const [equipmentList, setEquipmentList] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
-  // Temporäre Zustände für die Inputs beim Hinzufügen
-  const [newItem, setNewItem] = useState('');
-  const [newDetail, setNewDetail] = useState('');
-  const [isForRental, setIsForRental] = useState('false');
+  const canEdit =
+    isOwner || currentProfileId === localStorage.getItem('gigsda_profile_id');
 
-  const canEdit = isOwner || currentProfileId === localStorage.getItem( 'gigsda_profile_id' );
-
-  // 1. DATABASE PIPELINE: Lädt das Inventar live
   useEffect(() => {
+    if (isEditing) return;
+    let active = true;
     getProfilesDb(currentProfileId)
-      .then(allProfiles => {
-        const found = allProfiles.find(
-          p => p?.id === currentProfileId
-        );
+      .then((allProfiles) => {
+        if (!active) return;
+        const found = allProfiles.find((p) => p?.id === currentProfileId);
         if (!found) return;
-        const profile =
-          found.profile_json
-            ? JSON.parse(found.profile_json)
-            : found;
-        setProfile(profile);
-        setProfileData(profile);
-        setShowEquipment(
-          profile.show_equipment !== false
-        );
+        const loadedProfile = found.profile_json
+          ? JSON.parse(found.profile_json)
+          : found;
+        setProfile(loadedProfile);
+        setProfileData(loadedProfile);
+        setShowEquipment(loadedProfile.show_equipment !== false);
         setEquipmentList(
-          Array.isArray(profile.equipment)
-            ? profile.equipment
-            : []
+          Array.isArray(loadedProfile.equipment) ? loadedProfile.equipment : []
         );
       })
-      .catch(e => {
-        console.error(
-          "Fehler in der Gigsda Equipment-Pipeline:",
-          e
-        );
+      .catch((e) => {
+        console.error('Fehler in der Gigsda Equipment-Pipeline:', e);
       });
-
+    return () => {
+      active = false;
+    };
   }, [currentProfileId, isEditing]);
 
+  const startEditing = () => {
+    setSaveError('');
+    if (equipmentList.length === 0) {
+      setEquipmentList([
+        { item: '', detail: '', rental: false, visible: true },
+      ]);
+    }
+    setIsEditing(true);
+  };
 
-  const addItem = () => {
-    if (!newItem.trim()) return;
-    setEquipmentList(prev => [
-      ...prev, 
-      { 
-        item: newItem.trim(), 
-        detail: newDetail.trim() || 'Vorhanden', 
-        rental: isForRental === 'true',
-        visible: true
-      }
+  const addRow = () => {
+    setEquipmentList((prev) => [
+      ...prev,
+      { item: '', detail: '', rental: false, visible: true },
     ]);
-    setNewItem('');
-    setNewDetail('');
+  };
+
+  const updateRow = (index, field, value) => {
+    setEquipmentList((prev) =>
+      prev.map((entry, idx) =>
+        idx === index ? { ...entry, [field]: value } : entry
+      )
+    );
   };
 
   const removeItem = (indexToRemove) => {
-    setEquipmentList(prev => prev.filter((_, idx) => idx !== indexToRemove));
+    setEquipmentList((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
-  // 2. SAVE PIPELINE: Brennt die Equipment-Matrix permanent in die DB
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
+
     try {
-      const updatedProfile = {
-        ...profileData,
-        equipment: equipmentList,
-        show_equipment: showEquipment
+      setSaving(true);
+      setSaveError('');
+
+      const cleanEquipment = equipmentList
+        .filter((entry) => entry.item && entry.item.trim())
+        .map((entry) => ({
+          item: entry.item.trim(),
+          detail: entry.detail?.trim() || 'Vorhanden',
+          rental: Boolean(entry.rental),
+          visible: entry.visible !== false,
+        }));
+
+      const profilePatch = {
+        equipment: cleanEquipment,
+        show_equipment: showEquipment,
       };
       const saveProfileId =
-        updatedProfile.id ||
-        updatedProfile.profileId ||
-        currentProfileId;
+        profileData.id || profileData.profileId || currentProfileId;
 
-      await saveProfile({
+      const result = await saveProfile({
         profileId: saveProfileId,
-        profile: updatedProfile
+        profile: profilePatch,
       });
-      
+      if (result?.success !== true) {
+        throw new Error(result?.error || 'Equipment konnte nicht gespeichert werden.');
+      }
+
+      const updatedProfile = { ...profileData, ...profilePatch };
       setProfile(updatedProfile);
       setProfileData(updatedProfile);
-      alert(
-        "Equipment- & Fuhrpark-Protokoll erfolgreich eingebrannt! 📦"
-      );
+      setEquipmentList(cleanEquipment);
       setIsEditing(false);
-    } catch (e) {
-      console.error(
-        "Fehler beim Speichern des Equipments:",
-        e
-      );
+    } catch (err) {
+      console.error('Fehler beim Speichern des Equipments:', err);
+      setSaveError(err.message || 'Equipment konnte nicht gespeichert werden.');
+    } finally {
+      setSaving(false);
     }
   };
 
   if (!profile) {
     return (
-      <div className="w-full max-w-4xl mx-auto bg-slate-950 border border-slate-900 p-6 rounded-3xl font-mono text-xs text-purple-400 animate-pulse">
+      <div className="mt-4 w-full rounded-xl border border-slate-800/90 bg-[#081120] p-4 font-mono text-xs text-cyan-400 animate-pulse">
         // INVENTAR EQUIPMENT ENGINE DATENSTREAM INITIALISIERT...
       </div>
     );
   }
 
   const isVisible = showEquipment || canEdit;
-  const visibleEquipment = equipmentList.filter(item => canEdit || item.visible !== false);
+  const visibleEquipment = equipmentList.filter(
+    (item) => canEdit || item.visible !== false
+  );
   if (!canEdit && (!showEquipment || visibleEquipment.length === 0)) return null;
-  if (!canEdit && (!showEquipment || equipmentList.length === 0)) return null;
 
   return (
-    <div className="w-full mx-auto bg-slate-950 border border-slate-900 p-6 rounded-3xl shadow-xl font-mono text-white select-none mt-4">
-      
-      {/* HEADER DER BOX */}
-      <div className="flex items-center justify-between border-b border-slate-900 pb-3 mb-4">
-        <div className="flex items-center gap-2">
-          <Truck size={14} className="text-cyan-400" />
-          <span className="text-xs font-black tracking-widest uppercase">// EQUIPMENT, Material & Inventar</span>
-        </div>
-        
-        <div className="flex items-center gap-2">
-          {canEdit && isEditing && (
-            <button 
-              type="button" 
-              onClick={() => setShowEquipment(!showEquipment)} 
-              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${showEquipment ? 'text-cyan-400 border-cyan-500/30 bg-cyan-950/10' : 'text-slate-600 border-slate-800 bg-slate-900'}`}
-            >
-              {showEquipment ? <Eye size={12} /> : <EyeOff size={12} />}
-            </button>
-          )}
-          {canEdit && !isEditing && (
-            <button 
-              type="button" 
-              data-profile-edit-trigger onClick={() => setIsEditing(true)}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 border border-slate-800 text-cyan-400 text-[10px] font-black tracking-wider uppercase hover:border-cyan-500 transition-all cursor-pointer"
-            >
-              ✏️ Inventar
-            </button>
-          )}
-        </div>
-      </div>
+    <section className="mt-4 w-full overflow-hidden rounded-xl border border-slate-800/90 bg-[#081120] font-mono text-white shadow-lg select-none">
+      <div className="h-[3px] w-full bg-gradient-to-r from-cyan-400 via-cyan-300 to-sky-500" />
 
-      {/* TERNARY WEICHE: ANZEIGE ODER EDITIEREN */}
-      {!isEditing ? (
-        <div className="space-y-2">
-          {isVisible && (
-            <div className="flex flex-col gap-1.5">
-              {visibleEquipment.length > 0 ? (
-                visibleEquipment.map((item, idx) => (
-                  <div key={idx} className="p-2.5 bg-slate-900/40 border border-slate-900 rounded-xl flex items-center justify-between text-xs group hover:border-cyan-500/30 transition-all">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Wrench size={12} className="text-slate-500 shrink-0" />
-                      <span className="text-white font-bold uppercase tracking-wide truncate">{item.item}</span>
-                      <span className="text-slate-500 text-[10px] font-mono shrink-0">// {item.detail}</span>
+      <div className="p-4 sm:p-5">
+        {/* HEADER */}
+        <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+          <div className="flex items-center gap-2">
+            <Truck size={15} className="text-cyan-400 shrink-0" />
+            <span className="text-xs font-black uppercase tracking-widest text-white">
+              // Equipment, Material &amp; Inventar
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {canEdit && isEditing && (
+              <button
+                type="button"
+                onClick={() => setShowEquipment(!showEquipment)}
+                aria-label="Equipment insgesamt ein- oder ausblenden"
+                className={`cursor-pointer rounded-lg border p-1.5 transition ${
+                  showEquipment
+                    ? 'border-cyan-500/35 text-cyan-400'
+                    : 'border-slate-800 text-slate-600'
+                }`}
+              >
+                {showEquipment ? <Eye size={13} /> : <EyeOff size={13} />}
+              </button>
+            )}
+            {canEdit && !isEditing && (
+              <button
+                type="button"
+                data-profile-edit-trigger
+                onClick={startEditing}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-500/25 hover:text-white"
+              >
+                Bearbeiten
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ANSICHT ODER BEARBEITEN */}
+        {!isEditing ? (
+          <div className="space-y-2">
+            {isVisible && (
+              <div className="flex flex-col gap-1.5">
+                {visibleEquipment.length > 0 ? (
+                  visibleEquipment.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#030816] px-3 py-2 text-xs transition hover:border-slate-700"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <Wrench size={13} className="text-cyan-400/80 shrink-0" />
+                        <span className="truncate font-bold uppercase tracking-wide text-white">
+                          {item.item}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-slate-400">
+                          // {item.detail}
+                        </span>
+                      </div>
+                      {item.rental && (
+                        <span className="shrink-0 rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-cyan-300">
+                          Dry-Hire
+                        </span>
+                      )}
                     </div>
-                    {item.rental && (
-                      <span className="px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-500/30 text-cyan-400 text-[8px] font-black tracking-wider uppercase shrink-0">
-                        Dry-Hire Option
-                      </span>
-                    )}
+                  ))
+                ) : (
+                  <div className="rounded-lg border border-slate-800/70 bg-[#030816]/60 p-4 text-center text-xs text-slate-500">
+                    // Aktuell kein spezifisches Equipment registriert
                   </div>
-                ))
-              ) : (
-                <div className="p-4 bg-slate-900/10 border border-slate-900 rounded-xl text-center text-xs text-slate-600 font-mono">// AKTUELL KEIN SPEZIFISCHES EQUIPMENT REGISTRIERT</div>
-              )}
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={handleSave} className="space-y-4">
+            {saveError && <p role="alert" className="text-sm text-rose-400">{saveError}</p>}
+            {/* SPALTENKÖPFE (DESKTOP) */}
+            <div className="hidden grid-cols-[1fr_1fr_170px_auto] gap-2 border-b border-slate-800/70 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 md:grid">
+              <span>// Bezeichnung</span>
+              <span>// Menge / Detail</span>
+              <span>// Nutzung</span>
+              <span className="w-[74px]" />
             </div>
-          )}
-        </div>
-      ) : (
-        <form onSubmit={handleSave} className="space-y-4">
-          <div className="p-3 bg-slate-900/20 border border-slate-900 rounded-2xl space-y-3">
-            <span className="text-[9px] text-slate-500 font-bold uppercase tracking-widest block">// NEUEN AUSRÜSTUNGSGEGENSTAND HINZUFÜGEN</span>
-            
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <input 
-                type="text" 
-                value={newItem} 
-                onChange={(e) => setNewItem(e.target.value)} 
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono col-span-1" 
-                placeholder="Bezeichnung (e.g. Tonpult Vi3000)" 
-              />
-              <input 
-                type="text" 
-                value={newDetail} 
-                onChange={(e) => setNewDetail(e.target.value)} 
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono col-span-1" 
-                placeholder="Menge / Detail (e.g. 1x Case / Vorhanden)" 
-              />
-              <div className="flex gap-2 w-full">
-                <select 
-                  value={isForRental} 
-                  onChange={(e) => setIsForRental(e.target.value)} 
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono cursor-pointer"
+
+            {/* LISTE DER EINTRÄGE */}
+            <div className="flex flex-col gap-2">
+              {equipmentList.map((entry, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-1 gap-2 rounded-lg border border-slate-800/70 bg-[#030816]/50 p-2 md:grid-cols-[1fr_1fr_170px_auto] md:border-0 md:bg-transparent md:p-0"
                 >
-                  <option value="false">🔒 Eigenbedarf</option>
-                  <option value="true">🌐 Dry-Hire Verleih</option>
-                </select>
-                <button type="button" onClick={addItem} className="px-4 rounded-xl bg-slate-900 border border-slate-800 text-cyan-400 hover:border-cyan-500 cursor-pointer flex items-center justify-center shrink-0">
-                  <Plus size={14} />
-                </button>
-              </div>
+                  <input
+                    type="text"
+                    value={entry.item}
+                    onChange={(e) => updateRow(idx, 'item', e.target.value)}
+                    placeholder="Bezeichnung (z. B. Tonpult Vi3000)"
+                    className="w-full rounded-lg border border-slate-800 bg-[#030816] px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+
+                  <input
+                    type="text"
+                    value={entry.detail}
+                    onChange={(e) => updateRow(idx, 'detail', e.target.value)}
+                    placeholder="Menge / Detail (z. B. 1x Case)"
+                    className="w-full rounded-lg border border-slate-800 bg-[#030816] px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+
+                  <select
+                    value={entry.rental ? 'true' : 'false'}
+                    onChange={(e) =>
+                      updateRow(idx, 'rental', e.target.value === 'true')
+                    }
+                    className="w-full cursor-pointer rounded-lg border border-slate-800 bg-[#030816] px-2.5 py-2 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none"
+                  >
+                    <option value="false">Eigenbedarf</option>
+                    <option value="true">Dry-Hire Verleih</option>
+                  </select>
+
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateRow(idx, 'visible', entry.visible === false)
+                      }
+                      aria-label="Sichtbarkeit dieses Ausrüstungsgegenstands umschalten"
+                      title={
+                        entry.visible === false
+                          ? 'Für andere ausgeblendet'
+                          : 'Für andere sichtbar'
+                      }
+                      className="cursor-pointer rounded-lg border border-slate-800 bg-[#030816] p-2 text-slate-400 transition hover:border-slate-700 hover:text-white"
+                    >
+                      {entry.visible === false ? (
+                        <EyeOff size={13} />
+                      ) : (
+                        <Eye size={13} className="text-cyan-400" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => removeItem(idx)}
+                      aria-label="Eintrag entfernen"
+                      className="cursor-pointer rounded-lg border border-slate-800 bg-[#030816] p-2 text-slate-500 transition hover:border-rose-500/40 hover:text-rose-400"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
 
-          <div className="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto pr-1">
-            {equipmentList.map((item, idx) => (
-              <div key={idx} className="p-2 bg-slate-900 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 truncate">
-                  <span className="uppercase font-bold text-slate-200 truncate">
-                    {item.item}
-                  </span>
-                  <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                    ({item.detail})
-                  </span>
-                  {item.rental && 
-                  <span className="text-[8px] font-mono text-cyan-400 font-black tracking-widest">
-                    // RENTAL
-                  </span>}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setEquipmentList(prev => prev.map((entry, itemIndex) => itemIndex === idx ? { ...entry, visible: entry.visible === false } : entry))} aria-label="Sichtbarkeit dieses Ausrüstungsgegenstands umschalten" title={item.visible === false ? 'Für andere ausgeblendet' : 'Für andere sichtbar'} className="text-slate-400 hover:text-white">{item.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
-                  <button type="button" onClick={() => removeItem(idx)} className="text-slate-500 hover:text-rose-400 cursor-pointer shrink-0 ml-2">
-                    <X size={12} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+            {/* GANZ UNTEN: + FÜR WEITERE EINTRÄGE */}
+            <button
+              type="button"
+              onClick={addRow}
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-700 bg-[#030816] py-2 text-xs font-bold uppercase tracking-wider text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/10 hover:text-white"
+            >
+              <Plus size={14} /> Weiterer Eintrag
+            </button>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-900">
-            <button type="button" data-profile-action="cancel" onClick={() => setIsEditing(false)} className="px-4 py-2 rounded-xl border border-slate-800 text-slate-400 hover:text-white uppercase text-[10px] font-black cursor-pointer">Abbrechen</button>
-            <button type="submit" data-profile-action="save" className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-cyan-600 text-slate-950 hover:bg-cyan-500 uppercase text-[10px] font-black tracking-wider cursor-pointer shadow-[0_0_15px_rgba(6,182,212,0.3)]"><Save size={12} /> Speichern</button>
-          </div>
-        </form>
-      )}
-    </div>
+            {/* FOOTER */}
+            <div className="flex justify-end gap-2 border-t border-slate-800/80 pt-3">
+              <button
+                type="button"
+                data-profile-action="cancel"
+                onClick={() => setIsEditing(false)}
+                className="cursor-pointer rounded-lg border border-slate-800 bg-[#030816] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-300 transition hover:border-slate-700 hover:text-white"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                data-profile-action="save"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-5 py-2 text-[10px] font-bold uppercase tracking-wider text-cyan-200 transition hover:border-cyan-400 hover:bg-cyan-500/25 hover:text-white disabled:opacity-50"
+              >
+                <Save size={12} /> {saving ? 'Speichert…' : 'Speichern'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </section>
   );
 }

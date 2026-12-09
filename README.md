@@ -24,6 +24,13 @@ Nach dem letzten Video beginnt die Playlist erneut. Autoplay startet stumm;
 der gewählte Tonzustand bleibt beim Videowechsel erhalten. Livestream- und
 Promo-Inhalte sind noch nicht implementiert.
 
+## Verleiher: eigene Techniker
+
+Im Verleiher-Profil unter „Verleiher-Business“ wird „Eigene Techniker vorhanden“
+als Boolean `has_own_technicians` im bestehenden `profile_json` gespeichert.
+Ohne Angabe gilt Nein; ältere Angaben in `own_technicians` werden übernommen,
+solange das neue Feld fehlt. Eine Datenbankmigration ist nicht erforderlich.
+
 ## Media Library Phase 1
 
 Before deploying the media library, apply `api/migrations/001_create_media_library.sql`

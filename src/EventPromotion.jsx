@@ -51,7 +51,7 @@ useEffect(() => {
 }, []);
 
 
-const [promoData, setPromoData] = useState(
+const [promoData, setPromoDataState] = useState(
   activeEvent?.promotionData || {
     title: '',
     category: '',
@@ -74,12 +74,41 @@ const [promoData, setPromoData] = useState(
     is_demo: false
   }
 );
+const promotionDirty = useRef(false);
+const promotionRevision = useRef(0);
+const setPromoData = (value) => {
+  promotionDirty.current = true;
+  promotionRevision.current += 1;
+  setPromoDataState(value);
+};
 const [workspaceSaveError, setWorkspaceSaveError] = useState('');
 const workspaceSaveSequence = useRef(0);
+const votingPromotionQueue = useRef(Promise.resolve());
+const currentUserId = localStorage.getItem('gigsda_profile_id');
+const isOwner = Boolean(activeEvent?.ownerId) && String(activeEvent.ownerId) === String(currentUserId);
+const isVoting = (activeEvent?.type || activeEvent?.event_type) === 'voting';
+const promotionDeadline = Date.parse(activeEvent?.promotionEditableUntil || '');
+const [deadlineClock, setDeadlineClock] = useState(Date.now);
+const promotionEnded = isVoting && Number.isFinite(promotionDeadline) && deadlineClock >= promotionDeadline;
+const promotionDateUnavailable = isVoting && activeEvent?.promotionEditableUntil === null;
+const canEditPromotion = isOwner && !promotionEnded && !promotionDateUnavailable;
 const [promotionDate, setPromotionDate] = useState(activeEvent?.date || activeEvent?.event_date || '');
 const promotionDateRef = useRef(promotionDate);
 const promotionDateDirty = useRef(false);
 const promotionDateValid = /^\d{4}-\d{2}-\d{2}$/.test(promotionDate) && promotionDate >= '1000-01-01';
+
+useEffect(() => {
+  let timer;
+  const updateClock = () => {
+    const now = Date.now();
+    setDeadlineClock(now);
+    if (isVoting && Number.isFinite(promotionDeadline) && promotionDeadline > now) {
+      timer = setTimeout(updateClock, Math.min(promotionDeadline - now, 2_147_483_647));
+    }
+  };
+  updateClock();
+  return () => clearTimeout(timer);
+}, [isVoting, promotionDeadline]);
 
 useEffect(() => {
   if (!workspace || promotionDateDirty.current) return;
@@ -90,6 +119,7 @@ useEffect(() => {
 
 const handlePromotionDateChange = (date) => {
   promotionDateDirty.current = true;
+  promotionRevision.current += 1;
   promotionDateRef.current = date;
   setPromotionDate(date);
 };
@@ -129,12 +159,13 @@ useEffect(() => {
 
 
 useEffect(() => {
-  if (workspace && (!activeEvent?.ownerId || String(activeEvent.ownerId) !== localStorage.getItem('gigsda_profile_id'))) return;
+  if ((workspace || isVoting) && !canEditPromotion) return;
+  if (isVoting && !promotionDirty.current && !promotionDateDirty.current) return;
   const timer = setTimeout(() => {
     handleSavePromotion();
   }, 1000);
   return () => clearTimeout(timer);
-}, [promoData, promotionDate]);
+}, [promoData, promotionDate, canEditPromotion]);
 
 
 useEffect(() => {
@@ -147,7 +178,7 @@ useEffect(() => {
     ? venueParts[venueParts.length - 1].match(/^(\d{4,5})\s+(.+)$/)
     : null;
 
-    setPromoData({
+    setPromoDataState({
     ...promo,
     title:
       promo.title ||
@@ -212,7 +243,10 @@ useEffect(() => {
 const handleSavePromotion = async () => {
 
   if (!activeEvent) return;
+  if (isVoting && !canEditPromotion) return;
   const savePromotionDate = workspace && promotionDateDirty.current && promotionDateValid;
+  const saveSequence = isVoting ? ++workspaceSaveSequence.current : 0;
+  const saveRevision = promotionRevision.current;
   const events =
     eventService.getEvents();
 
@@ -225,7 +259,22 @@ const handleSavePromotion = async () => {
     .filter(Boolean)
     .join(' ');
 
-    const geo = await geocodeAddress(address);
+    const previousAddress = [
+      activeEvent?.promotionData?.street ?? activeEvent?.street,
+      activeEvent?.promotionData?.zip ?? activeEvent?.zip,
+      activeEvent?.promotionData?.city ?? activeEvent?.city
+    ].filter(Boolean).join(' ');
+    const addressChanged = isVoting && address !== previousAddress;
+    let geo;
+    try {
+      geo = address && (!isVoting || addressChanged) ? await geocodeAddress(address) : null;
+    } catch (error) {
+      if (isVoting && saveRevision !== promotionRevision.current) return;
+      console.error('Promotion: Adresse konnte nicht aufgelöst werden.', error);
+      setWorkspaceSaveError('Die Adresse konnte nicht verarbeitet werden. Bitte versuche es erneut.');
+      return;
+    }
+    if (isVoting && (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current)) return;
 
     const updatedEvents = events.map(event => {
       if (event.id !== activeEvent.id) {
@@ -252,8 +301,8 @@ const handleSavePromotion = async () => {
         .filter(workspace ? value => String(value).trim() : Boolean)
         .join(', '),
 
-        lat: geo?.lat ?? event.lat,
-        lng: geo?.lng ?? event.lng,
+        lat: addressChanged ? (geo?.lat ?? null) : (geo?.lat ?? event.lat),
+        lng: addressChanged ? (geo?.lng ?? null) : (geo?.lng ?? event.lng),
 
         promotionData: promoData
       };
@@ -261,34 +310,69 @@ const handleSavePromotion = async () => {
     });
 
    
-  eventService.saveEvents(updatedEvents);
+  if (!isVoting) eventService.saveEvents(updatedEvents);
 
   const changedEvent =
     updatedEvents.find(event =>
       event.id === activeEvent.id
     );
 
+  if (!changedEvent && isVoting) {
+    setWorkspaceSaveError('Das Event konnte im lokalen Cache nicht gefunden werden.');
+    return;
+  }
+
   if (changedEvent) {
-    const save = eventService.saveEvent(changedEvent);
-    if (workspace) {
-      const saveSequence = ++workspaceSaveSequence.current;
-      save.then((result) => {
-        if (saveSequence !== workspaceSaveSequence.current) return;
-        if (!result?.success) {
-          setWorkspaceSaveError('Die Promotion konnte nicht gespeichert werden.');
-          console.error('Workspace: Promotion konnte nicht gespeichert werden.', result?.error);
-          return;
-        }
-        setWorkspaceSaveError('');
+    if (isVoting) {
+      const save = votingPromotionQueue.current.then(() => {
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return null;
+        return eventService.saveEvent(changedEvent, {
+          updateOnly: true,
+          promotionOnly: true,
+          promotionDateChanged: savePromotionDate
+        });
+      });
+      votingPromotionQueue.current = save.catch(() => {});
+      try {
+        const result = await save;
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current || !result) return;
+        if (!result.success) throw new Error(result.error?.message || result.error || 'Die Promotion konnte nicht gespeichert werden.');
+        setWorkspaceSaveError(addressChanged && address && !geo
+          ? 'Adresse gespeichert, aber die Kartenposition konnte nicht ermittelt werden.'
+          : '');
+        promotionDirty.current = false;
         if (savePromotionDate && promotionDateRef.current === promotionDate) {
           promotionDateDirty.current = false;
         }
-        onPromotionSaved?.(changedEvent);
-      }).catch((error) => {
-        if (saveSequence !== workspaceSaveSequence.current) return;
-        console.error('Workspace: Promotion konnte nicht aktualisiert werden.', error);
-        setWorkspaceSaveError('Die Promotion konnte nicht aktualisiert werden.');
-      });
+        onPromotionSaved?.(result.event);
+      } catch (error) {
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
+        console.error('Promotion konnte nicht gespeichert werden.', error);
+        setWorkspaceSaveError(error instanceof Error ? error.message : 'Die Promotion konnte nicht gespeichert werden.');
+        return;
+      }
+    } else {
+      const save = eventService.saveEvent(changedEvent);
+      if (workspace) {
+        const saveSequence = ++workspaceSaveSequence.current;
+        save.then((result) => {
+          if (saveSequence !== workspaceSaveSequence.current) return;
+          if (!result?.success) {
+            setWorkspaceSaveError('Die Promotion konnte nicht gespeichert werden.');
+            console.error('Workspace: Promotion konnte nicht gespeichert werden.', result?.error);
+            return;
+          }
+          setWorkspaceSaveError('');
+          if (savePromotionDate && promotionDateRef.current === promotionDate) {
+            promotionDateDirty.current = false;
+          }
+          onPromotionSaved?.(changedEvent);
+        }).catch((error) => {
+          if (saveSequence !== workspaceSaveSequence.current) return;
+          console.error('Workspace: Promotion konnte nicht aktualisiert werden.', error);
+          setWorkspaceSaveError('Die Promotion konnte nicht aktualisiert werden.');
+        });
+      }
     }
   }
 
@@ -299,15 +383,6 @@ const handleSavePromotion = async () => {
   }, 3000);
 
 };
-
-const currentUserId =
-  localStorage.getItem(
-    'gigsda_profile_id'
-  );
-
-const isOwner =
-  activeEvent?.ownerId === currentUserId;
-
 
 const ownerLead =
   profiles.find(
@@ -358,6 +433,12 @@ if (workspace) {
       promoData={promoData}
       setPromoData={setPromoData}
       isOwner={Boolean(activeEvent?.ownerId) && String(activeEvent.ownerId) === currentUserId}
+      canEdit={canEditPromotion}
+      promotionRestriction={promotionEnded
+        ? 'Die Promotion kann nach dem Eventende nicht mehr bearbeitet werden.'
+        : promotionDateUnavailable
+          ? 'Das Eventende ist nicht verfügbar. Bitte prüfe Eventdatum und Endzeit.'
+          : ''}
       saveError={workspaceSaveError}
       promotionDate={promotionDate}
       promotionDateValid={promotionDateValid}
@@ -378,6 +459,13 @@ if (workspace) {
 return (
 
   <>
+    {(workspaceSaveError || (isOwner && (promotionEnded || promotionDateUnavailable))) && (
+      <p role="alert" className="mx-auto mb-4 max-w-6xl rounded-xl border border-rose-500/35 bg-rose-500/10 p-4 text-sm text-rose-200">
+        {workspaceSaveError || (promotionEnded
+          ? 'Die Promotion kann nach dem Eventende nicht mehr bearbeitet werden.'
+          : 'Das Eventende ist nicht verfügbar. Bitte prüfe Eventdatum und Endzeit.')}
+      </p>
+    )}
     {saveMessage && (
       <div
         className="
@@ -495,6 +583,7 @@ return (
 
           <button
             type="button"
+            disabled={!canEditPromotion}
             onClick={() => setPromoData(prev => ({
               ...prev,
               is_demo: !prev.is_demo
@@ -523,7 +612,7 @@ return (
           <input
             type="text"
             value={promoData.title}
-            disabled={!isOwner}
+            disabled={!canEditPromotion}
             onChange={(e) =>
               setPromoData({
                 ...promoData,
@@ -548,7 +637,7 @@ return (
           <input
           type="text"
           value={promoData.category}
-          disabled={!isOwner}
+          disabled={!canEditPromotion}
           onChange={(e) =>
               setPromoData({
               ...promoData,
@@ -579,6 +668,7 @@ return (
         <input
           type="text"
           value={promoData.venueName}
+          disabled={!canEditPromotion}
           onChange={(e) =>
             setPromoData(prev => ({
               ...prev,
@@ -606,6 +696,7 @@ return (
         <input
           type="text"
           value={promoData.street}
+          disabled={!canEditPromotion}
           onChange={(e) =>
             setPromoData(prev => ({
               ...prev,
@@ -635,6 +726,7 @@ return (
           <input
             type="text"
             value={promoData.zip}
+            disabled={!canEditPromotion}
             onChange={(e) =>
               setPromoData(prev => ({
                 ...prev,
@@ -661,6 +753,7 @@ return (
           <input
             type="text"
             value={promoData.city}
+            disabled={!canEditPromotion}
             onChange={(e) =>
               setPromoData(prev => ({
                 ...prev,
@@ -702,7 +795,7 @@ return (
     <input
       type="text"
       value={formatPromotionDate(activeEvent?.date)}
-      disabled={!isOwner}
+      disabled={!canEditPromotion}
       readOnly
       className="
         w-full
@@ -742,7 +835,7 @@ return (
     <input
       type="time"
       value={promoData.entryTime}
-      disabled={!isOwner}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -770,7 +863,7 @@ return (
     <input
       type="time"
       value={promoData.startTime}
-      disabled={!isOwner}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -796,7 +889,7 @@ return (
     <input
       type="time"
       value={promoData.endTime}
-      disabled={!isOwner}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -835,7 +928,7 @@ return (
   <input
     type="text"
     value={ownerLead?.name || ""}
-    disabled={!isOwner}
+    disabled={!canEditPromotion}
     readOnly
     className="
       w-full
@@ -874,7 +967,7 @@ return (
         type="text"
         placeholder="https://..."
         value={promoData.ticketLink}
-        readOnly={!isOwner}
+        readOnly={!canEditPromotion}
         onChange={(e) =>
             setPromoData({
             ...promoData,
@@ -909,7 +1002,7 @@ return (
     <select
       id="promotion-ticket-pricing"
       value={getTicketPricing(promoData)}
-      disabled={!isOwner}
+      disabled={!canEditPromotion}
       onChange={(e) => setPromoData({ ...promoData, ticketPricing: e.target.value })}
       className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white"
     >
@@ -929,6 +1022,7 @@ return (
       id="promotion-presale-price"
       type="text"
       value={promoData.ticketPrice ?? ""}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -948,7 +1042,7 @@ return (
       id="promotion-box-office-price"
       type="text"
       value={promoData.boxOfficePrice ?? ""}
-      readOnly={!isOwner}
+      readOnly={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -973,6 +1067,7 @@ return (
     </label>
     <select
       value={promoData.ticketStatus || ""}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -999,6 +1094,7 @@ return (
     </label>
     <select
       value={promoData.fsk || ""}
+      disabled={!canEditPromotion}
       onChange={(e) =>
         setPromoData({
           ...promoData,
@@ -1033,6 +1129,7 @@ return (
   <textarea
     rows={4}
     value={promoData.lineup || ""}
+    disabled={!canEditPromotion}
     onChange={(e) =>
       setPromoData({
         ...promoData,
@@ -1062,7 +1159,7 @@ Local Heroes`}
     Fan-Annehmlichkeiten
   </div>
 
-  <AmenitySelector promoData={promoData} setPromoData={setPromoData} disabled={!isOwner} />
+  <AmenitySelector promoData={promoData} setPromoData={setPromoData} disabled={!canEditPromotion} />
 
   <label className="block text-xs uppercase text-slate-500 mt-3 mb-2" htmlFor="promotion-amenity-specials">
     Weitere Annehmlichkeiten / Specials
@@ -1071,6 +1168,7 @@ Local Heroes`}
     id="promotion-amenity-specials"
     rows={3}
     value={promoData.amenities || ""}
+    disabled={!canEditPromotion}
     onChange={(e) =>
       setPromoData({
         ...promoData,
@@ -1104,7 +1202,7 @@ Local Heroes`}
     type="text"
     placeholder="https://..."
     value={promoData.promoImage}
-    readOnly={!isOwner}
+    readOnly={!canEditPromotion}
     onChange={(e) =>
         setPromoData({
         ...promoData,
@@ -1292,7 +1390,7 @@ Local Heroes`}
           <textarea
             rows={3}
             value={promoData.shortDescription}
-            disabled={!isOwner}
+            disabled={!canEditPromotion}
             onChange={(e) =>
               setPromoData({
                 ...promoData,
@@ -1313,7 +1411,7 @@ Local Heroes`}
           <textarea
             rows={8}
             value={promoData.description}
-            disabled={!isOwner}
+            disabled={!canEditPromotion}
             onChange={(e) =>
               setPromoData({
                 ...promoData,
@@ -1412,7 +1510,7 @@ Local Heroes`}
 
 
 
-        {isOwner && (
+        {canEditPromotion && (
         <button
         onClick={handleSavePromotion}
           type="button"

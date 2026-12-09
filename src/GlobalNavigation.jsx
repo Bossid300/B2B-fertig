@@ -66,7 +66,7 @@ useEffect(() => {
       }
 
       const dbRequests =
-        await getCrewRequests();
+        await getCrewRequests({ includeVotingInvitations: true });
 
       const open = dbRequests.filter(r =>
         r &&

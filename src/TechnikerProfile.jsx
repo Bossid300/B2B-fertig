@@ -142,6 +142,7 @@ export default function UserProfile({ onBack, currentProfileId, isOwner, setView
           <>
             <ProfileStammBox currentProfileId={currentProfileId} isOwner={isOwner} />
             <ProfileBioTabsBox currentProfileId={currentProfileId} isOwner={isOwner} />
+            <ProfileSocialBox currentProfileId={currentProfileId} isOwner={isOwner} />
             <ProfileMapBox profile={profileData} />
           </>
         }

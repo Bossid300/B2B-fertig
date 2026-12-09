@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import PortfolioRouter from '../../../components/portfolio/PortfolioRouter';
 import SheetRouter from '../../../components/sheets/SheetRouter';
 import { getRoleSheet } from '../../../components/sheets/roleSheetMap';
 import EventCard from '../../../components/cards/EventCard.jsx';
+import EventPromotionView from '../../../components/EventPromotionView.jsx';
 import ProfileCard from '../../../components/cards/ProfileCard';
 import { saveCrewRequest } from '../../../services/apiService';
 
@@ -38,6 +40,7 @@ export default function WorkspaceDetailsPanel({
   selectedDocument,
   activeTab,
 }) {
+  const [previewEvent, setPreviewEvent] = useState(null);
 
   const ACTIONS = ['DETAILS', 'SHEET', 'PORTFOLIO', 'CHAT'];
 
@@ -275,6 +278,11 @@ export default function WorkspaceDetailsPanel({
     const eventLocation = event.location || event.city || 'Kein Ort';
     const eventOwner = event.owner || event.organizer || 'Nicht angegeben';
     const eventStatus = event.status || 'Geplant';
+    const votingLocked = (event.type === 'voting' || event.event_type === 'voting') && (
+      ['voting_live', 'finished'].includes(event.status) ||
+      (event.status === 'application_open' && Number.isFinite(Date.parse(event.applicationEndsAt)) &&
+        Date.parse(event.applicationEndsAt) <= Date.now())
+    );
     const eventCrew = getCrewMemberNames(event, allProfiles);
     const eventDescription = event.description || event.info || 'Keine Beschreibung vorhanden.';
     const promo = event.promotionData || {};
@@ -314,7 +322,7 @@ export default function WorkspaceDetailsPanel({
         <div className="workspace-details__content">
           {showEventPreview && (
             <section className="workspace-promotion__preview mb-4" aria-label="Eventvorschau">
-              <EventCard key={event.id} event={cardEvent} />
+              <EventCard key={event.id} event={cardEvent} onViewEvent={setPreviewEvent} />
             </section>
           )}
           <div className="workspace-details__event-info">
@@ -353,6 +361,8 @@ export default function WorkspaceDetailsPanel({
               type="button"
               className="workspace-details__action-btn workspace-details__action-btn--primary"
               onClick={() => onEventEdit?.(event)}
+              disabled={votingLocked}
+              title={votingLocked ? 'Votingdaten sind ab Live-Voting gesperrt. Promotion kann im Promotion-Tab bearbeitet werden.' : undefined}
             >
               Bearbeiten
             </button>
@@ -374,6 +384,9 @@ export default function WorkspaceDetailsPanel({
             </button>
           </div>
         </div>
+        {previewEvent && (
+          <EventPromotionView event={previewEvent} onClose={() => setPreviewEvent(null)} />
+        )}
       </aside>
     );
   }

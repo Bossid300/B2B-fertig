@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { Award, Layers, CheckCircle2, Eye, ShieldAlert, ArrowRight } from 'lucide-react';
+import { Award, Layers, CheckCircle2, Eye, ShieldAlert, ArrowRight, Printer } from 'lucide-react';
 import { Search, MapPin, Star, Briefcase, Calendar, ChevronRight, X, Sparkles, Filter, ShieldCheck, Heart, User, Clock } from 'lucide-react';
 
 export default function WhatIsGigsda({ setView }) {
@@ -45,16 +45,26 @@ export default function WhatIsGigsda({ setView }) {
               <div className="absolute top-0 right-0 p-6 text-slate-800 opacity-20 pointer-events-none">
                 <Sparkles size={160} />
               </div>
-              <div className="relative z-10 max-w-2xl">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-black uppercase tracking-widest mb-4 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
-                  <ShieldCheck size={12} /> Gigsda Engine V3.0 Activated
+              <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+                <div className="max-w-2xl">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-black uppercase tracking-widest mb-4 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
+                    <ShieldCheck size={12} /> Gigsda Engine V3.0 Activated
+                  </div>
+                  <h1 className="text-3xl sm:text-4xl font-black uppercase tracking-tight mb-2 bg-gradient-to-r from-white via-slate-200 to-slate-500 bg-clip-text text-transparent">
+                    Was ist Gigsda für dich?
+                  </h1>
+                  <p className="text-xs text-slate-400 leading-relaxed max-w-lg uppercase tracking-wide">
+                    und wie du die Live-Musik- und Eventbranche mitgestalten kannst!
+                  </p>
                 </div>
-                <h1 className="text-3xl sm:text-4xl font-black uppercase tracking-tight mb-2 bg-gradient-to-r from-white via-slate-200 to-slate-500 bg-clip-text text-transparent">
-                  Was ist Gigsda für dich?
-                </h1>
-                <p className="text-xs text-slate-400 leading-relaxed max-w-lg uppercase tracking-wide">
-                  und wie du die Live-Musik- und Eventbranche mitgestalten kannst!
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setView('flyerPrint')}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-4 py-3 text-xs font-black uppercase tracking-wider text-cyan-300 transition hover:border-cyan-300 hover:bg-cyan-400/20"
+                >
+                  <Printer size={16} />
+                  Flyer drucken
+                </button>
               </div>
             </div>   
 

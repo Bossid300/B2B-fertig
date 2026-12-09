@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { eventService } from '../../services/eventService';
+import { ownTechniciansLabel } from '../../utils/ownTechnicians';
 
 const hasValue = (value) =>
   value !== undefined &&
@@ -290,6 +291,10 @@ export default function VerleiherSheet({ profile, showAllEvents = false }) {
 
             {/* Logistik & Prüfstandards */}
             <SheetSection title="// Logistik & Prüfstandards">
+              <dl className="mb-4 text-sm">
+                <dt className="mb-1 text-xs font-medium uppercase text-slate-400">Eigene Techniker vorhanden</dt>
+                <dd className="text-slate-200">{ownTechniciansLabel(profile)}</dd>
+              </dl>
               <ValueList profile={profile} fields={LOGISTICS_FIELDS} />
               {LOGISTICS_FIELDS.every(({ key }) => !hasValue(profile[key])) && (
                 <p className="text-sm text-slate-500">Keine Angaben hinterlegt.</p>

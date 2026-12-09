@@ -695,11 +695,11 @@ if (changedEvent) {
 
 
       {isRoomChooserOpen && (
-      <div className="fixed inset-0 z-[10000] bg-black/70 backdrop-blur-sm flex items-center justify-center">
+      <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
 
-        <div className="bg-slate-950 border border-cyan-500/30 rounded-3xl p-6">
+        <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-y-auto rounded-3xl border border-cyan-500/30 bg-slate-950 p-4 sm:p-6">
 
-          <h3 className="text-white text-xl mb-4">
+          <h3 className="mb-4 shrink-0 text-xl text-white">
             Galeriebild wählen
           </h3>
 
@@ -714,12 +714,12 @@ if (changedEvent) {
           <button
             type="button"
             onClick={() => roomFileInputRef.current?.click()}
-            className="w-full rounded-xl border border-cyan-500/40 p-3 text-cyan-300 mb-6"
+            className="mb-4 w-full shrink-0 rounded-xl border border-cyan-500/40 p-3 text-cyan-300"
           >
             Neues Bild hochladen
           </button>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid min-h-0 auto-rows-max grid-cols-2 gap-2 overflow-y-auto overscroll-contain pr-1">
 
             {roomAssets.map(asset => (
 
@@ -729,7 +729,7 @@ if (changedEvent) {
                 onClick={() =>
                   setSelectedRoomAssetId(asset.id)
                 }
-                className={`overflow-hidden rounded-xl border ${
+                className={`min-w-0 overflow-hidden rounded-xl border ${
                   selectedRoomAssetId === asset.id
                     ? 'border-cyan-400'
                     : 'border-slate-800'
@@ -750,7 +750,7 @@ if (changedEvent) {
 
             ))}
           </div>
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-4 flex shrink-0 justify-end gap-3">
 
             <button
               type="button"
@@ -802,11 +802,11 @@ if (changedEvent) {
       )}      
 
       {isTechPlanChooserOpen && (
-      <div className="fixed inset-0 z-[10000] bg-black/70 backdrop-blur-sm flex items-center justify-center">
+      <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
 
-        <div className="bg-slate-950 border border-cyan-500/30 rounded-3xl p-6">
+        <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col overflow-y-auto rounded-3xl border border-cyan-500/30 bg-slate-950 p-4 sm:p-6">
 
-          <h3 className="text-white text-xl mb-4">
+          <h3 className="mb-4 shrink-0 text-xl text-white">
             Technischen Plan wählen
           </h3>
           <input
@@ -822,11 +822,11 @@ if (changedEvent) {
             onClick={() =>
               techPlanFileInputRef.current?.click()
             }
-            className="w-full rounded-xl border border-cyan-500/40 p-3 text-cyan-300 mb-6"
+            className="mb-4 w-full shrink-0 rounded-xl border border-cyan-500/40 p-3 text-cyan-300"
           >
             Neue Datei hochladen
           </button>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid min-h-0 auto-rows-max grid-cols-2 gap-2 overflow-y-auto overscroll-contain pr-1">
 
             {techPlanAssets.map(asset => (
 
@@ -836,7 +836,7 @@ if (changedEvent) {
                 onClick={() =>
                   setSelectedTechPlanAssetId(asset.id)
                 }
-                className={`overflow-hidden rounded-xl border ${
+                className={`min-w-0 overflow-hidden rounded-xl border ${
                   selectedTechPlanAssetId === asset.id
                     ? 'border-cyan-400'
                     : 'border-slate-800'
@@ -873,7 +873,7 @@ if (changedEvent) {
 
           </div>
 
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-4 flex shrink-0 justify-end gap-3">
 
             <button
               type="button"

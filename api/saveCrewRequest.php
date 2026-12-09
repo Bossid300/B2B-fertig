@@ -35,6 +35,11 @@ if (!is_array($input) || empty($input['requestId'])) {
 $requestType = $input['requestType'] ?? $input['source'] ?? 'crew_request';
 $source = $input['source'] ?? null;
 $inReplyToRequestId = $input['inReplyToRequestId'] ?? null;
+if ($requestType === 'voting_invitation') {
+    http_response_code(400);
+    echo json_encode(['success' => false, 'error' => 'Voting-Einladungen müssen über das Voting versendet werden.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 $isCounterOffer =
     $requestType === 'counter'
     || $source === 'counter_offer'
@@ -76,6 +81,7 @@ try {
                 requested_profile_id,
                 event_id,
                 status,
+                request_type,
                 request_json
             FROM requests
             WHERE id = :id
@@ -108,6 +114,13 @@ try {
                 'error' => 'Keine Berechtigung für diesen Request'
             ]);
 
+            exit;
+        }
+
+        if ($parent['request_type'] === 'voting_invitation') {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => 'Für Voting-Einladungen sind keine Gegenangebote möglich.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 

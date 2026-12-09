@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { geocodeAddress } from './services/geoService';
+import { createEventId } from './services/eventId';
 
 const CATEGORIES = [
   { id: 'Clubshows', label: 'Clubshow', icon: '🎛️' },
   { id: 'Festivals', label: 'Festival', icon: '🎪' },
   { id: 'OpenAirs', label: 'Open Air', icon: '☀️' }
 ];
-
-const createEventId = () => 'EVT-' + Date.now().toString().slice(-4);
 
 export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEvent }) {
   const initialCategory = event?.category || event?.type || event?.event_type;

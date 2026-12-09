@@ -55,6 +55,149 @@ export async function getEvents() {
   return data.events || [];
 }
 
+export async function getVotingDrafts() {
+  const response = await fetch(
+    `${API_BASE}/getEvents.php?scope=voting-drafts`
+  );
+  const data = await response.json();
+
+  if (!response.ok || data.success !== true || !Array.isArray(data.events)) {
+    throw new Error(data.error || 'Voting-Entwürfe konnten nicht geladen werden.');
+  }
+
+  return data.events;
+}
+
+export async function getPublishedVotings() {
+  const response = await fetch(`${API_BASE}/getEvents.php`);
+  const data = await response.json();
+
+  if (!response.ok || data.success !== true || !Array.isArray(data.events)) {
+    throw new Error(data.error || 'Veröffentlichte Votings konnten nicht geladen werden.');
+  }
+
+  return data.events.filter(
+    (event) =>
+      event.event_type === 'voting' &&
+      ['application_open', 'voting_live', 'finished'].includes(event.status)
+  );
+}
+
+async function postVotingAction(endpoint, payload, fallbackMessage) {
+  const response = await fetch(`${API_BASE}/${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const text = await response.text();
+  let data;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `${endpoint} lieferte keine JSON-Antwort (HTTP ${response.status}).`
+    );
+  }
+
+  if (!response.ok || data.success !== true) {
+    throw new Error(data.error || fallbackMessage);
+  }
+
+  return data;
+}
+
+export async function publishVoting(id) {
+  return postVotingAction(
+    'publishVoting.php',
+    { id },
+    'Voting konnte nicht veröffentlicht werden.'
+  );
+}
+
+export async function deleteVotingDraft(id) {
+  return postVotingAction(
+    'deleteVotingDraft.php',
+    { id },
+    'Voting-Entwurf konnte nicht gelöscht oder abgebrochen werden.'
+  );
+}
+
+export async function getVotingApplicationDetails(votingId) {
+  const response = await fetch(
+    `${API_BASE}/getVotingApplications.php?voting_id=${encodeURIComponent(votingId)}`
+  );
+  const text = await response.text();
+  let data;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `getVotingApplications.php lieferte keine JSON-Antwort (HTTP ${response.status}).`
+    );
+  }
+
+  if (!response.ok || data.success !== true) {
+    throw new Error(data.error || 'Voting-Bewerbungen konnten nicht geladen werden.');
+  }
+
+  return data;
+}
+
+export async function submitVotingApplication(application) {
+  return postVotingAction(
+    'submitVotingApplication.php',
+    application,
+    'Bewerbung konnte nicht gespeichert werden.'
+  );
+}
+
+export async function inviteVotingArtist(votingId, artistProfileId) {
+  return postVotingAction(
+    'inviteVotingArtist.php',
+    { voting_id: votingId, artist_profile_id: artistProfileId },
+    'Einladung konnte nicht gesendet werden.'
+  );
+}
+
+export async function respondVotingInvitation(requestId, status) {
+  return postVotingAction(
+    'respondVotingInvitation.php',
+    { request_id: requestId, status },
+    'Antwort konnte nicht gespeichert werden.'
+  );
+}
+
+export async function deleteVotingInvitation(requestId) {
+  return postVotingAction(
+    'deleteVotingInvitation.php',
+    { request_id: requestId },
+    'Einladung konnte nicht entfernt werden.'
+  );
+}
+
+export async function withdrawVotingApplication(applicationId) {
+  return postVotingAction(
+    'withdrawVotingApplication.php',
+    { application_id: applicationId },
+    'Bewerbung konnte nicht zurückgezogen werden.'
+  );
+}
+
+export async function castVotingVote(votingId, candidateProfileId) {
+  return postVotingAction(
+    'castVotingVote.php',
+    {
+      voting_id: votingId,
+      candidate_profile_id: candidateProfileId
+    },
+    'Stimme konnte nicht gespeichert werden.'
+  );
+}
+
 export async function createProfile(profile) {
 
   const response = await fetch(
@@ -177,7 +320,7 @@ export async function getProfilesDb(profileId) {
   return (data.profiles || []).map(addAvatarMedia);
 }
 
-export async function getCrewRequests() {
+export async function getCrewRequests({ includeVotingInvitations = false } = {}) {
   const response = await fetch(
     `${API_BASE}/getCrewRequests.php`
   );
@@ -190,7 +333,10 @@ export async function getCrewRequests() {
     );
   }
 
-  return data.requests || [];
+  const requests = data.requests || [];
+  return includeVotingInvitations
+    ? requests
+    : requests.filter((request) => request.requestType !== 'voting_invitation');
 }
 
 
@@ -262,6 +408,19 @@ export async function saveEvent(event) {
   );
 
   return await response.json();
+}
+
+export async function saveEventChecklist(id, checklist) {
+  const response = await fetch(`${API_BASE}/saveEventChecklist.php`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, checklist })
+  });
+  const data = await response.json();
+  if (!response.ok || data.success !== true || !Array.isArray(data.checklist)) {
+    throw new Error(data.error || 'Die Checkliste konnte nicht gespeichert werden.');
+  }
+  return data.checklist;
 }
 
 export async function saveMessage(message) {

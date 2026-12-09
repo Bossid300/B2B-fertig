@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { getProfilesDb, saveProfile } from '../../services/apiService';
+import { hasOwnTechnicians, ownTechniciansLabel } from '../../utils/ownTechnicians';
 
 const createEmptyForm = () => ({
   verleiher_storage_area: '',
+  has_own_technicians: false,
   verleiher_service_model: '',
   verleiher_own_fleet: '',
   verleiher_24_7_support: '',
@@ -37,6 +39,7 @@ const SECTIONS = [
     title: 'Mietpark & Service',
     fields: [
       { key: 'verleiher_storage_area', label: 'Lagerfläche (m²)', type: 'number' },
+      { key: 'has_own_technicians', label: 'Eigene Techniker vorhanden', type: 'boolean' },
       {
         key: 'verleiher_service_model',
         label: 'Service-Modell',
@@ -140,9 +143,19 @@ const getFormData = (profile) => ({
   ...Object.fromEntries(
     Object.keys(createEmptyForm()).map((key) => [key, profile[key] ?? ''])
   ),
+  has_own_technicians: hasOwnTechnicians(profile),
 });
 
 function renderField(field, value, onChange) {
+  if (field.type === 'boolean') {
+    return (
+      <select id={field.key} name={field.key} value={String(value)} onChange={onChange} className={FIELD_CLASS}>
+        <option value="false">Nein</option>
+        <option value="true">Ja</option>
+      </select>
+    );
+  }
+
   if (field.type === 'select') {
     return (
       <select
@@ -230,7 +243,10 @@ export default function VerleiherBusinessBox({ currentProfileId, isOwner }) {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
-    setFormData((previous) => ({ ...previous, [name]: value }));
+    setFormData((previous) => ({
+      ...previous,
+      [name]: name === 'has_own_technicians' ? value === 'true' : value,
+    }));
   };
 
   const handleSave = async (event) => {
@@ -383,7 +399,9 @@ export default function VerleiherBusinessBox({ currentProfileId, isOwner }) {
                         <div key={field.key} className="min-w-0">
                           <dt className="text-slate-500">{field.label}</dt>
                           <dd className="text-slate-200 whitespace-pre-wrap break-words">
-                            {option?.[1] || (legacyOption ? 'Bitte Auswahl ergänzen' : value)}
+                            {field.type === 'boolean'
+                              ? ownTechniciansLabel(formData)
+                              : option?.[1] || (legacyOption ? 'Bitte Auswahl ergänzen' : value)}
                             {field.type === 'number' && ' m²'}
                           </dd>
                         </div>

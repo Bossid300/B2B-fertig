@@ -60,6 +60,12 @@ try {
         exit;
     }
 
+    if ($row['request_type'] === 'voting_invitation') {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Voting-Einladungen müssen über das Voting entfernt werden.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     $deleteStmt = $pdo->prepare("
         DELETE FROM requests
         WHERE id = :id
