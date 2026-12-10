@@ -30,7 +30,7 @@ export default function VotingProgress({
 
   return (
     <section className="mt-5 rounded-2xl border border-slate-800 bg-[#07101f] p-5 sm:p-7">
-      <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
         {phases.map(({ id, label, icon: Icon }, index) => {
           const currentIndex = phases.findIndex((item) => item.id === phase);
           const isCurrent = id === phase;

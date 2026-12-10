@@ -14,6 +14,8 @@ import VotingFreeSpot from '../../components/voting/VotingFreeSpot';
 import SpotHeader from '../../components/voting/SpotHeader';
 import VotingProgress from '../../components/voting/VotingProgress';
 import Countdown from '../../components/voting/Countdown';
+import EventPromotionView from '../../components/EventPromotionView';
+import { useShareLink } from '../../components/ShareButton';
 import PortfolioRouter from '../../components/portfolio/PortfolioRouter';
 import {
   castVotingVote,
@@ -53,6 +55,7 @@ type VotingDetailPageProps = {
   onVotingChanged?: () => void;
   workspaceSlots?: ReactNode;
   workspaceSlotMessage?: ReactNode;
+  workspaceProfiles?: CandidateProfile[];
 };
 
 type ApplicationForm = {
@@ -100,6 +103,7 @@ export default function VotingDetailPage({
   onVotingChanged,
   workspaceSlots,
   workspaceSlotMessage,
+  workspaceProfiles,
 }: VotingDetailPageProps) {
   const [details, setDetails] = useState<VotingApplicationDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -116,6 +120,7 @@ export default function VotingDetailPage({
   const [profileLoadError, setProfileLoadError] = useState(false);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [portfolioProfileId, setPortfolioProfileId] = useState<string | null>(null);
+  const [showEvent, setShowEvent] = useState(false);
 
   const voting = details?.voting as VotingRecord | undefined;
   const profileId = profile?.id == null ? '' : String(profile.id);
@@ -134,6 +139,13 @@ export default function VotingDetailPage({
     description: voting.promotionData?.shortDescription || voting.promotionData?.description || voting.description,
     venueName: voting.promotionData?.venueName || voting.venueName,
   };
+  const {
+    showLink: showShareLink,
+    url: shareUrl,
+    message: shareMessage,
+    share: handleShareVoting,
+    copy: handleCopyShareLink,
+  } = useShareLink(`/voting/${encodeURIComponent(votingId)}`, displaySpot?.title || '');
   const countdownTarget = phase === 'application_open' ? voting?.applicationEndsAt : voting?.votingEndsAt;
   const candidates = details?.applications ?? [];
   const displayedCandidates = isFinished
@@ -142,9 +154,15 @@ export default function VotingDetailPage({
         Number(a.applicant_profile_id === voting?.winnerCandidateId))
     : candidates;
   const applicationsOpen = voting ? areVotingApplicationsOpen(voting) : false;
+  const canShareVoting = !isPrivateInvitation && (
+    voting?.status === 'application_open' || isLiveVoting || isFinished
+  );
+  const loadApplicantProfiles = Boolean(
+    !isLiveVoting && !isFinished && details?.isOwner && details.applications?.length && !workspaceProfiles,
+  );
 
   useEffect(() => {
-    if (!isLiveVoting && !isFinished) return;
+    if (!isLiveVoting && !isFinished && !loadApplicantProfiles) return;
 
     let cancelled = false;
     setProfileLoadError(false);
@@ -174,7 +192,7 @@ export default function VotingDetailPage({
     return () => {
       cancelled = true;
     };
-  }, [isLiveVoting, isFinished]);
+  }, [isLiveVoting, isFinished, loadApplicantProfiles]);
 
   useEffect(() => {
     let cancelled = false;
@@ -399,35 +417,24 @@ export default function VotingDetailPage({
 
         {voting && displaySpot && (
           <>
-            {isModal ? (
-              <SpotHeader
-                spot={displaySpot}
-                featured
-                imageUrl={voting.promotionData?.promoImage || voting.slide1_url}
-              />
-            ) : (
-              <>
-                <header className="mb-5 rounded-xl border border-slate-800/90 bg-[#081120] p-5 sm:p-6">
-                  <p className="mb-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-cyan-400">
-                    GIGSDA // Free Spot Voting
-                  </p>
-                  <h1 className="text-2xl font-black uppercase tracking-tight text-white sm:text-3xl">
-                    {displaySpot.title}
-                  </h1>
-                  <p className="mt-1.5 text-sm text-slate-400">
-                    {isPrivateInvitation
-                      ? 'Private Einladung · Nicht veröffentlicht'
-                      : isLiveVoting
-                      ? 'Live Voting · Kandidaten im Überblick'
-                      : isFinished
-                        ? 'Voting abgeschlossen · Ergebnis'
-                        : 'Bewerbungsphase · Noch keine Abstimmung'}
-                  </p>
-                </header>
-                <SpotHeader spot={displaySpot} />
-              </>
+            <SpotHeader
+              spot={displaySpot}
+              featured
+              imageUrl={voting.promotionData?.promoImage || voting.slide1_url}
+              onShare={canShareVoting ? handleShareVoting : undefined}
+              onViewEvent={!isModal && canShareVoting ? () => setShowEvent(true) : undefined}
+            />
+            {canShareVoting && showShareLink && (
+              <div className="mt-3 rounded-xl border border-slate-800 bg-[#07101f] p-4">
+                <label htmlFor="voting-share-link" className="text-sm font-bold text-white">Voting-Link</label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <input id="voting-share-link" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-[#030816] px-3 py-2 text-sm text-slate-200" />
+                  <button type="button" onClick={handleCopyShareLink} className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-sm font-bold text-cyan-300 hover:bg-cyan-500/25">Link kopieren</button>
+                </div>
+                {shareMessage && <p role="status" className="mt-2 text-sm text-slate-300">{shareMessage}</p>}
+              </div>
             )}
-            {isModal && !isPrivateInvitation && <VotingProgress
+            {!isPrivateInvitation && <VotingProgress
               phase={phase}
               applicationEndsAt={voting.applicationEndsAt}
               votingEndsAt={voting.votingEndsAt}
@@ -435,7 +442,7 @@ export default function VotingDetailPage({
               candidateCount={details?.applicantCount ?? 0}
               showStats={false}
             />}
-            {isModal && !isPrivateInvitation && <section aria-label="Voting-Kennzahlen" className="mt-5 grid gap-3 md:grid-cols-3">
+            {!isPrivateInvitation && <section aria-label="Voting-Kennzahlen" className="mt-5 grid gap-3 md:grid-cols-3">
               <div className="rounded-2xl border border-slate-800 bg-[#07101f] p-5">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
                   <Clock3 className="h-4 w-4 text-cyan-400" />
@@ -496,22 +503,6 @@ export default function VotingDetailPage({
                     </p>
                   </div>
 
-                  {!isModal && !isPrivateInvitation && (
-                    <div className="flex flex-wrap gap-2 font-mono text-xs">
-                      <div className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-[#040a14] px-3.5 py-2 text-slate-200">
-                        <Users className="h-4 w-4 text-cyan-400" />
-                        <strong className="text-white">{details?.applicantCount ?? 0}</strong>
-                        <span>{isLiveVoting || isFinished ? 'Kandidaten' : 'Bewerbungen'}</span>
-                      </div>
-                      {(isLiveVoting || isFinished) && (
-                        <div className="inline-flex items-center gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-cyan-200">
-                          <Vote className="h-4 w-4 text-cyan-400" />
-                          <strong className="text-white">{details?.totalVoteCount ?? 0}</strong>
-                          <span>Stimmen</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-800/80 pt-3.5 font-mono text-xs text-slate-400">
@@ -533,6 +524,12 @@ export default function VotingDetailPage({
                     </span>
                   )}
                 </div>
+
+                {!details?.isOwner && !isPrivateInvitation && !isLiveVoting && !isFinished && (
+                  <p className="mt-4 text-sm text-slate-400">
+                    Die Bewerber werden erst mit Beginn des Votings sichtbar.
+                  </p>
+                )}
 
                 {actionError && (
                   <p
@@ -561,7 +558,7 @@ export default function VotingDetailPage({
                   </p>
                 )}
 
-                {(profileLoadError || (profilesLoaded && !candidateProfiles.length && Boolean(details?.applications?.length))) && (isLiveVoting || isFinished) && (
+                {(profileLoadError || (profilesLoaded && !candidateProfiles.length && Boolean(details?.applications?.length))) && (isLiveVoting || isFinished || loadApplicantProfiles) && (
                   <p role="status" className="mt-4 text-sm text-slate-400">
                     Künstlerprofile sind derzeit nicht verfügbar.
                   </p>
@@ -607,29 +604,53 @@ export default function VotingDetailPage({
                       Bewerberliste ({details.applications?.length ?? 0})
                     </h3>
                     {details.applications?.length ? (
-                      <div className="mt-3.5 space-y-3">
-                        {details.applications.map((application) => (
-                          <article
-                            key={application.id}
-                            className="rounded-xl border border-slate-800/90 bg-[#030816] p-4"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <h4 className="font-bold text-white">
-                                  {application.applicant_name}
-                                </h4>
-                                {application.genre && <p className="mt-0.5 font-mono text-xs text-cyan-300">{application.genre}</p>}
+                      <div className="mt-3.5 grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {details.applications.map((application) => {
+                          const applicantProfile = (workspaceProfiles ?? candidateProfiles).find(
+                            (candidate) => String(candidate.id) === String(application.applicant_profile_id),
+                          );
+                          const banner = applicantProfile?.slide1_url || applicantProfile?.bannerUrl || applicantProfile?.gallery_slot1_url;
+                          const avatar = applicantProfile?.avatarMediaUrl || applicantProfile?.avatarUrl;
+                          return (
+                            <article
+                              key={application.id}
+                              className="flex flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-[#081120] shadow-lg"
+                            >
+                              <div className="h-[3px] w-full bg-cyan-400" />
+                              <div className="relative h-28 overflow-hidden border-b border-slate-800/80 bg-slate-900">
+                                {banner ? (
+                                  <img src={banner} alt="" className="h-full w-full object-cover opacity-85" />
+                                ) : (
+                                  <div className="h-full w-full bg-gradient-to-br from-slate-900 via-[#0b162a] to-slate-950" />
+                                )}
                               </div>
-                              <span className="font-mono text-xs text-slate-500">
-                                {formatApplicationDate(application.created_at)}
-                              </span>
-                            </div>
-                            {application.pitch && <p className="mt-3 whitespace-pre-wrap text-sm text-slate-300">{application.pitch}</p>}
-                            <p className="mt-2.5 font-mono text-[11px] text-slate-500">
-                              Profilreferenz: {application.applicant_profile_id}
-                            </p>
-                          </article>
-                        ))}
+                              <div className="flex flex-1 flex-col p-4 pt-1">
+                                <div className="flex items-start gap-3">
+                                  <div className="relative z-10 -mt-6 h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 border-[#081120] bg-slate-900 shadow-xl">
+                                    {avatar ? (
+                                      <img src={avatar} alt="" className="h-full w-full object-cover" />
+                                    ) : (
+                                      <span aria-hidden="true" className="flex h-full w-full items-center justify-center font-mono text-sm font-black text-slate-400">
+                                        {application.applicant_name.slice(0, 2).toUpperCase()}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1 pt-0.5">
+                                    <h4 className="break-words text-sm font-black uppercase tracking-tight text-white">
+                                      {application.applicant_name}
+                                    </h4>
+                                    {application.genre && <p className="mt-1 break-words font-mono text-xs text-cyan-300">{application.genre}</p>}
+                                  </div>
+                                </div>
+                                {application.pitch && <p className="mt-3 whitespace-pre-wrap break-words border-t border-slate-800/80 pt-2.5 text-sm text-slate-300">{application.pitch}</p>}
+                                <div className="mt-3 border-t border-slate-800/80 pt-2.5 font-mono text-[11px] text-slate-500">
+                                  {formatApplicationDate(application.created_at)}
+                                  <p className="mt-1 break-words">Profilreferenz: {application.applicant_profile_id}</p>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="mt-3 text-sm text-slate-400">
@@ -792,6 +813,7 @@ export default function VotingDetailPage({
           </>
         )}
       </main>
+      {showEvent && voting && <EventPromotionView event={voting} onClose={() => setShowEvent(false)} onNavigate={undefined} />}
       {portfolioProfileId && (
         <div
           className="fixed inset-0 z-[10003] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"

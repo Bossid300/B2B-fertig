@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getTicketPriceRows } from '../utils/ticketPrices';
 import { AmenityBadges } from './AmenityTags';
+import ShareButton from './ShareButton';
 
 export default function EventPromotionView({
   event,
@@ -33,6 +34,11 @@ export default function EventPromotionView({
     event?.eventId ||
     event?._id ||
     `${event?.title || event?.name || 'event'}-${event?.displayDate || event?.date || ''}`;
+  const shareEventId = event?.id || event?.eventId || event?._id;
+  const isVoting = (event?.event_type || event?.type) === 'voting';
+  const canShareEvent = Boolean(shareEventId) && (
+    !isVoting || ['application_open', 'voting_live', 'finished'].includes(event?.status)
+  );
 
   const favoriteStorageKey =
     `gigsda_event_favorite_${encodeURIComponent(profileId || 'guest')}_${encodeURIComponent(String(eventId))}`;
@@ -339,6 +345,14 @@ export default function EventPromotionView({
               >
                 {isFavorite ? '★ Favorisiert' : '☆ Favorit'}
               </button>
+
+              {canShareEvent && (
+                <ShareButton
+                  path={`/events?event=${encodeURIComponent(String(shareEventId))}`}
+                  title={title}
+                  className="inline-flex items-center gap-1.5 border border-zinc-700 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition hover:border-white hover:text-white"
+                />
+              )}
 
               <button
                 type="button"

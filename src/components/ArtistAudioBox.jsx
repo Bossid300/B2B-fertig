@@ -11,6 +11,8 @@ import {
   getProfileAudioUrl,
   uploadProfileAudio
 } from '../services/mediaService';
+import { getSavedAudioSourceType, getSpotifyEmbedUrl, getYouTubeEmbedUrl } from '../utils/audioSources';
+import YouTubeAudioEmbed from './YouTubeAudioEmbed';
 
 const AUDIO_TYPES = [
   'audio/mpeg',
@@ -23,42 +25,6 @@ const AUDIO_TYPES = [
   'audio/x-flac'
 ];
 const MAX_AUDIO_SIZE = 100 * 1024 * 1024;
-const SPOTIFY_RESOURCE_TYPES = ['album', 'artist', 'episode', 'playlist', 'show', 'track'];
-
-function getSpotifyEmbedUrl(value) {
-  const uriMatch = String(value || '').trim().match(
-    /^spotify:(album|artist|episode|playlist|show|track):([a-zA-Z0-9]+)$/i
-  );
-  if (uriMatch) {
-    return `https://open.spotify.com/embed/${uriMatch[1].toLowerCase()}/${uriMatch[2]}`;
-  }
-
-  try {
-    const input = String(value || '').trim();
-    if (!input) return null;
-    const parsedUrl = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
-    if (!['open.spotify.com', 'www.open.spotify.com'].includes(parsedUrl.hostname.toLowerCase())) {
-      return null;
-    }
-
-    const segments = parsedUrl.pathname.split('/').filter(Boolean);
-    const typeIndex = segments.findIndex(segment => SPOTIFY_RESOURCE_TYPES.includes(segment));
-    const resourceId = segments[typeIndex + 1];
-    if (typeIndex < 0 || !resourceId || !/^[a-zA-Z0-9]+$/.test(resourceId)) {
-      return null;
-    }
-
-    return `https://open.spotify.com/embed/${segments[typeIndex]}/${resourceId}`;
-  } catch {
-    return null;
-  }
-}
-
-function getSavedAudioSourceType(sourceType, url) {
-  if (sourceType === 'direct' || sourceType === 'spotify') return sourceType;
-  return getSpotifyEmbedUrl(url) ? 'spotify' : 'direct';
-}
-
 export default function ArtistAudioBox({ currentProfileId, isOwner }) {
   const [isEditing, setIsEditing] = useState(false);
   const [albums, setAlbums] = useState([]);
@@ -572,14 +538,18 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                     const spotifyEmbedUrl = sourceType === 'spotify'
                       ? getSpotifyEmbedUrl(track.url)
                       : null;
+                    const youtubeEmbedUrl = sourceType === 'youtube'
+                      ? getYouTubeEmbedUrl(track.url)
+                      : null;
                     const isSpotifyTrack = sourceType === 'spotify';
-                    const hasPlayableAudio = Boolean(track.url) && !getSpotifyEmbedUrl(track.url);
+                    const isYouTubeTrack = sourceType === 'youtube';
+                    const hasPlayableAudio = Boolean(track.url) && !getSpotifyEmbedUrl(track.url) && !getYouTubeEmbedUrl(track.url);
 
                     return (
                       <div
                         key={trackIdx}
                         className={`rounded-lg border px-3 py-2 transition-all ${
-                          isSpotifyTrack
+                          isSpotifyTrack || isYouTubeTrack
                             ? 'flex flex-col items-stretch gap-2'
                             : 'flex flex-col justify-between gap-2 sm:flex-row sm:items-center'
                         } ${
@@ -595,9 +565,9 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                             <span className="w-4 shrink-0 text-[10px] font-bold text-slate-500">
                               {trackIdx + 1}.
                             </span>
-                          ) : isSpotifyTrack ? (
-                            <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-300">
-                              Spotify
+                          ) : isSpotifyTrack || isYouTubeTrack ? (
+                            <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${isSpotifyTrack ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-red-500/30 bg-red-500/10 text-red-300'}`}>
+                              {isSpotifyTrack ? 'Spotify' : 'YouTube'}
                             </span>
                           ) : (
                             <button
@@ -630,6 +600,7 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                                 >
                                   <option value="direct">Direktlink / Audiodatei</option>
                                   <option value="spotify">Spotify-Link</option>
+                                  <option value="youtube">YouTube-Link</option>
                                 </select>
                                 <input
                                   type="text"
@@ -641,7 +612,7 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                                 <input
                                   type="url"
                                   value={track.url}
-                                  placeholder={sourceType === 'spotify' ? 'https://open.spotify.com/track/…' : 'Direkter Audio-Link (.mp3)'}
+                                  placeholder={isSpotifyTrack ? 'https://open.spotify.com/track/…' : isYouTubeTrack ? 'https://www.youtube.com/watch?v=…' : 'Direkter Audio-Link (.mp3)'}
                                   onChange={(e) => handleTrackChange(album.index, trackIdx, 'url', e.target.value)}
                                   className="w-full rounded-lg border border-slate-800 bg-[#081120] px-2.5 py-1 text-[11px] text-slate-300 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
                                 />
@@ -649,6 +620,12 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                                   track.url && !spotifyEmbedUrl && (
                                     <span className="col-span-full text-[10px] text-rose-400">
                                       Bitte einen Spotify-Link zu Track, Album oder Playlist eingeben.
+                                    </span>
+                                  )
+                                ) : isYouTubeTrack ? (
+                                  track.url && !youtubeEmbedUrl && (
+                                    <span className="col-span-full text-[10px] text-rose-400">
+                                      Bitte einen gültigen YouTube-Videolink eingeben.
                                     </span>
                                   )
                                 ) : (
@@ -686,7 +663,7 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                           </div>
                         </div>
 
-                        {!isEditing && !isSpotifyTrack && (
+                        {!isEditing && !isSpotifyTrack && !isYouTubeTrack && (
                           <div className="flex shrink-0 items-center justify-end gap-2 text-[10px] font-bold uppercase tracking-wider">
                             {track.url ? (
                               getSpotifyEmbedUrl(track.url) ? (
@@ -734,6 +711,13 @@ export default function ArtistAudioBox({ currentProfileId, isOwner }) {
                             <span className="text-[11px] text-rose-400">
                               Ungültiger Spotify-Link.
                             </span>
+                          )
+                        )}
+                        {isYouTubeTrack && track.url && (
+                          youtubeEmbedUrl ? (
+                            <YouTubeAudioEmbed key={youtubeEmbedUrl} embedUrl={youtubeEmbedUrl} name={track.name} />
+                          ) : (
+                            <span className="text-[11px] text-rose-400">Ungültiger YouTube-Videolink.</span>
                           )
                         )}
                       </div>

@@ -6,6 +6,7 @@ export type CandidateProfile = {
   city?: string;
   slide1_url?: string;
   gallery_slot1_url?: string;
+  bannerUrl?: string;
   avatarMediaUrl?: string;
   avatarUrl?: string;
 };

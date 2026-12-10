@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import GigsdaPass from "../GigsdaPass";
 import { eventService } from '../../services/eventService';
 import GoogleMapsConsent from '../maps/GoogleMapsConsent';
@@ -26,6 +26,8 @@ export default function LocationPortfolio({
   setView
 }) {
   const [showStandardSheet, setShowStandardSheet] = useState(false);
+  const [showAllReferences, setShowAllReferences] = useState(false);
+  const referencesId = useId();
 
   const loggedInProfileId = localStorage.getItem('gigsda_profile_id');
   const isOwner = String(loggedInProfileId) === String(profile?.id);
@@ -408,17 +410,30 @@ export default function LocationPortfolio({
                   Veranstaltungen & GIGSDA References
                 </h3>
                 {references.length > 0 ? (
-                  <div className="space-y-2.5">
-                    {references.map(ref => (
-                      <div
-                        key={ref.id}
-                        className="flex items-center justify-between border-b border-zinc-800 pb-2 text-sm"
+                  <>
+                    <div id={referencesId} className="space-y-2.5">
+                      {(showAllReferences ? references : references.slice(0, 10)).map(ref => (
+                        <div
+                          key={ref.id}
+                          className="flex items-center justify-between border-b border-zinc-800 pb-2 text-sm"
+                        >
+                          <span className="font-semibold text-white">{ref.title}</span>
+                          <span className="text-xs font-mono text-zinc-400">{ref.date}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {references.length > 10 && (
+                      <button
+                        type="button"
+                        aria-expanded={showAllReferences}
+                        aria-controls={referencesId}
+                        onClick={() => setShowAllReferences((current) => !current)}
+                        className="mt-4 text-xs font-bold uppercase tracking-wider text-amber-400 transition hover:text-amber-300"
                       >
-                        <span className="font-semibold text-white">{ref.title}</span>
-                        <span className="text-xs font-mono text-zinc-400">{ref.date}</span>
-                      </div>
-                    ))}
-                  </div>
+                        {showAllReferences ? 'Zuklappen' : 'Weitere ansehen'}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <p className="text-sm text-zinc-400 leading-relaxed">
                     Alle Veranstaltungen, Konzerte und Produktionen in dieser Location über GIGSDA erscheinen hier automatisch.

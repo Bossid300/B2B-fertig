@@ -96,15 +96,16 @@ test('workspace shows applications during the application phase and winners in r
 test('voting sidebar uses the crew profile search and favorites without dragging', () => {
   const application = { id: 'a', applicant_profile_id: 'p', applicant_name: 'Band', genre: 'Rock', pitch: 'Hallo' };
   const profiles = [
-    { id: '1', name: 'Alpha', role: 'Band', city: 'Berlin' },
+    { id: '1', name: 'Alpha', role: 'Künstler', city: 'Berlin' },
     { id: '2', name: 'Beta', role: 'Techniker', ort: 'Wien' },
-    { id: '3', name: 'Gamma', role: 'Band' },
+    { id: '3', name: 'Gamma', type: 'artist', ort: 'Wien' },
+    { id: '4', name: 'Delta', role: 'Verleiher' },
   ];
   const props = {
     voting: { status: 'voting_live' },
     details: { applications: [application], voteCountsByCandidate: {} },
     profiles,
-    favoriteIds: ['1', '2'],
+    favoriteIds: ['1', '2', '4'],
     profileStatuses: new Map([['2', 'Bestätigt']]),
   };
   let selectedTab;
@@ -125,14 +126,20 @@ test('voting sidebar uses the crew profile search and favorites without dragging
 
   const searchView = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, activeTab: 'search', search: 'wIeN' }));
   match(searchView, /aria-label="Profile durchsuchen"/);
-  match(searchView, /Beta/);
-  doesNotMatch(searchView, /Alpha|Gamma|disabled=""|draggable="true"/);
+  match(searchView, /Gamma/);
+  doesNotMatch(searchView, /Alpha|Beta|Delta|disabled=""|draggable="true"/);
+
+  const allSearchResults = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, activeTab: 'search' }));
+  match(allSearchResults, /Alpha/);
+  match(allSearchResults, /Gamma/);
+  doesNotMatch(allSearchResults, /Beta|Delta/);
 
   const noResults = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, activeTab: 'search', search: 'unbekannt' }));
   match(noResults, /Keine passenden Profile gefunden/);
 
   const favorites = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, activeTab: 'favorites' }));
   match(favorites, /Alpha/);
+  match(favorites, /Delta/);
   doesNotMatch(favorites, /Beta|Gamma|draggable="true"/);
   const emptyFavorites = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, favoriteIds: [], activeTab: 'favorites' }));
   match(emptyFavorites, /Keine Favoriten gefunden/);

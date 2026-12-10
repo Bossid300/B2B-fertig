@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import GigsdaPass from "../GigsdaPass";
 import { eventService } from '../../services/eventService';
+import { getSavedAudioSourceType, getSpotifyEmbedUrl, getYouTubeEmbedUrl } from '../../utils/audioSources';
+import YouTubeAudioEmbed from '../YouTubeAudioEmbed';
 import PortfolioActionBar from './shared/PortfolioActionBar';
 import ArtistSheet from '../sheets/ArtistSheet';
 import SheetRouter from '../sheets/SheetRouter';
@@ -105,7 +107,14 @@ export default function ArtistPortfolio({
           const url = albumNum === 1
             ? profile?.[`audio${trackNum}_url`]
             : profile?.[`album${albumNum}_track${trackNum}_url`];
-          return url ? { name: name || `Track 0${trackNum}`, url } : null;
+          const type = albumNum === 1
+            ? profile?.[`audio${trackNum}_type`]
+            : profile?.[`album${albumNum}_track${trackNum}_type`];
+          return url ? {
+            name: name || `Track 0${trackNum}`,
+            url,
+            sourceType: getSavedAudioSourceType(type, url)
+          } : null;
         })
         .filter(Boolean);
 
@@ -443,19 +452,57 @@ export default function ArtistPortfolio({
 
                       {album.tracks.length > 0 && (
                         <div className="space-y-3">
-                          {album.tracks.map((track, idx) => (
-                            <div key={idx} className="bg-zinc-900/90 p-3 border border-zinc-800">
-                              <div className="flex justify-between text-xs mb-2">
-                                <span className="font-semibold text-zinc-200">
-                                  0{idx + 1} // {track.name}
-                                </span>
-                                <span className="text-zinc-500 font-mono">AUDIO</span>
+                          {album.tracks.map((track, idx) => {
+                            const spotifyUrl = getSpotifyEmbedUrl(track.url);
+                            const youtubeUrl = getYouTubeEmbedUrl(track.url);
+                            return (
+                              <div key={idx} className="bg-zinc-900/90 p-3 border border-zinc-800">
+                                <div className="flex justify-between text-xs mb-2">
+                                  <span className="font-semibold text-zinc-200">
+                                    0{idx + 1} // {track.name}
+                                  </span>
+                                  <span className="text-zinc-500 font-mono">{track.sourceType === 'spotify' ? 'SPOTIFY' : track.sourceType === 'youtube' ? 'YOUTUBE' : 'AUDIO'}</span>
+                                </div>
+                                {track.sourceType === 'spotify' ? (
+                                  spotifyUrl ? (
+                                    <div className="no-print space-y-2">
+                                      <iframe
+                                        title={`${track.name} auf Spotify`}
+                                        src={spotifyUrl}
+                                        width="100%"
+                                        height={/\/embed\/(track|episode)\//.test(spotifyUrl) ? 152 : 352}
+                                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                                        loading="lazy"
+                                        className="w-full rounded-lg border-0"
+                                      />
+                                      <a
+                                        href={spotifyUrl.replace('/embed/', '/')}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="block text-right text-xs text-emerald-400 hover:text-emerald-300"
+                                      >
+                                        Auf Spotify öffnen
+                                      </a>
+                                    </div>
+                                  ) : (
+                                    <p className="no-print text-xs text-rose-400">Ungültiger Spotify-Link.</p>
+                                  )
+                                ) : track.sourceType === 'youtube' ? (
+                                  youtubeUrl ? (
+                                    <div className="no-print">
+                                      <YouTubeAudioEmbed key={youtubeUrl} embedUrl={youtubeUrl} name={track.name} />
+                                    </div>
+                                  ) : (
+                                    <p className="no-print text-xs text-rose-400">Ungültiger YouTube-Videolink.</p>
+                                  )
+                                ) : spotifyUrl ? (
+                                  <p className="no-print text-xs text-rose-400">Quelle im Profil auf Spotify stellen.</p>
+                                ) : (
+                                  <audio controls src={track.url} className="w-full h-8 no-print" />
+                                )}
                               </div>
-                              <audio controls className="w-full h-8 no-print">
-                                <source src={track.url} type="audio/mpeg" />
-                              </audio>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

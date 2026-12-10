@@ -4,6 +4,7 @@ import { eventService } from '../../../services/eventService';
 import { saveCrewRequest} from '../../../services/apiService';
 import ReportContentLink from '../../ReportContentLink';
 import { googleMapsUrl } from '../../maps/googleMapsUrl';
+import ShareButton from '../../ShareButton';
 
 export default function PortfolioActionBar({
     profile,
@@ -267,6 +268,15 @@ const manageBtn =
       >
         {isFavorite ? 'Favorisiert' : 'Favorit'}
       </button>
+
+      {profile?.id != null && String(profile.id).trim() !== '' && (
+        <ShareButton
+          path={`/portfolio/${encodeURIComponent(String(profile.id))}`}
+          title={profile?.Klarname || profile?.display_name || profile?.name || 'Portfolio'}
+          className={`${secondaryBtn} inline-flex items-center gap-2`}
+          placement="top"
+        />
+      )}
 
       <button
         onClick={() => setIsRequestMaskOpen(true)}
