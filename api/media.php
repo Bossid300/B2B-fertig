@@ -8,6 +8,7 @@ function mediaRespond($status, $payload)
 {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -610,6 +611,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['profile_audio'])) {
 }
 
 mediaCheckRequestOrigin();
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['preview'])) {
+    $previewId = $_GET['preview'];
+    if (!is_string($previewId) || !preg_match('/^[a-f0-9-]{36}$/i', $previewId)) {
+        mediaRespond(400, ['success' => false, 'error' => 'Ungültige Medien-ID.']);
+    }
+
+    try {
+        require_once __DIR__ . '/mediaPublicProfileImages.php';
+        if (mediaIsPublicProfileImage($pdo, $previewId)) {
+            mediaServeImage($pdo, $previewId);
+        }
+    } catch (Throwable $e) {
+        error_log('Media public profile image delivery error: ' . $e->getMessage());
+        mediaRespond(500, ['success' => false, 'error' => 'Bild konnte nicht geladen werden.']);
+    }
+}
+
 [$profileId, $authUserId] = mediaRequireSession();
 
 try {
