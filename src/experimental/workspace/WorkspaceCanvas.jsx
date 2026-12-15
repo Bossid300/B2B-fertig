@@ -28,8 +28,14 @@ export default function WorkspaceCanvas({
   onWithdrawRequest,
   onAddToCrew,
   onNotNeeded,
+  onSheetOpen,
+  onPortfolioOpen,
+  onChatOpen,
+  onMessagesOpen,
   onEventOpen, 
-  hidden 
+  hidden,
+  dashboard,
+  populateCrew = false
 }) {
   const canvasRef = useRef(null);
   const [cards, setCards] = useState([]);
@@ -75,7 +81,7 @@ export default function WorkspaceCanvas({
   ];
 
   useEffect(() => {
-    if (!activeEvent?.crew?.length) return;
+    if (!populateCrew || !activeEvent?.crew?.length) return;
 
     setCards(
       combinedCrew.map((member, index) => {
@@ -96,7 +102,7 @@ export default function WorkspaceCanvas({
         };
       })
     );
-  }, [activeEvent]);
+  }, [activeEvent, populateCrew]);
 
   const groupedCards = useMemo(() => {
     if (sortMode === 'status') {
@@ -252,16 +258,18 @@ export default function WorkspaceCanvas({
           >
             🗂 Kategorie
           </button>
-          {selectedCardId && (
+          {selectedCard && (
             <>
               <button
                 className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-5 py-2.5 text-sm font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+                onClick={() => onPortfolioOpen?.(selectedCard.profile)}
               >
                 Portfolio
               </button>
 
               <button
                 className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-5 py-2.5 text-sm font-semibold text-cyan-300 transition hover:bg-cyan-500/20"
+                onClick={() => onSheetOpen?.(selectedCard.profile)}
               >
                 Sheet
               </button>
@@ -316,6 +324,7 @@ export default function WorkspaceCanvas({
               <button
                 type="button"
                 className="rounded-lg border border-green-500/40 bg-green-500/10 px-5 py-2.5 text-sm font-semibold text-green-300 transition hover:bg-green-500/20"
+                onClick={() => onChatOpen?.(selectedCard.profile)}
               >
                 CHAT
               </button>
@@ -323,6 +332,7 @@ export default function WorkspaceCanvas({
               <button
                 type="button"
                 className="rounded-lg border border-orange-500/40 bg-orange-500/10 px-5 py-2.5 text-sm font-semibold text-orange-300 transition hover:bg-orange-500/20"
+                onClick={() => onMessagesOpen?.(selectedCard.profile)}
               >
                 NACHRICHTEN
               </button>
@@ -333,6 +343,7 @@ export default function WorkspaceCanvas({
               <button
                 type="button"
                 className="rounded-lg border border-green-500/40 bg-green-500/10 px-5 py-2.5 text-sm font-semibold text-green-300 transition hover:bg-green-500/20"
+                onClick={() => onChatOpen?.(selectedCard.profile)}
               >
                 CHAT
               </button>
@@ -365,10 +376,11 @@ export default function WorkspaceCanvas({
 
 
 
-      {cards.length === 0 && (
+      {cards.length === 0 && activeEvent && dashboard}
+      {cards.length === 0 && (!activeEvent || !dashboard) && (
         <div className="workspace-canvas__empty">
           <span>ARBEITSFLÄCHE</span>
-          <p>Ziehe ein Event auf den Tisch, um es zu aktivieren.</p>
+          <p>{activeEvent ? 'Ziehe ein Profil auf die Arbeitsfläche.' : 'Ziehe ein Event auf den Tisch, um es zu aktivieren.'}</p>
         </div>
       )}
       

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import QRCode from "react-qr-code";
+import ShareButton from "../ShareButton";
 
 export default function FlyerPrintPage({
   url = "https://gigsda.com",
@@ -88,7 +89,7 @@ export default function FlyerPrintPage({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex w-full flex-wrap items-center gap-1.5">
           {[
             { id: "dark", label: "Dunkel" },
             { id: "light", label: "Hell · Druck" },
@@ -107,7 +108,9 @@ export default function FlyerPrintPage({
               {item.label}
             </button>
           ))}
+        </div>
 
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => window.print()}
@@ -115,6 +118,11 @@ export default function FlyerPrintPage({
           >
             Jetzt drucken / PDF
           </button>
+          <ShareButton
+            path="/flyer"
+            title="GIGSDA Info-Flyer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
+          />
         </div>
       </div>
 

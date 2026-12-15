@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../reservationAvailability.php';
+
 class EventListTestStatement
 {
     private $rows;
@@ -43,6 +45,19 @@ class EventListTestDatabase
             return new EventListTestStatement([
                 ['voting_id' => 'live', 'vote_count' => 12],
                 ['voting_id' => 'finished', 'vote_count' => 9],
+            ]);
+        }
+        if (strpos($sql, 'FROM gigsda_event_reservations') !== false) {
+            foreach (['RESERVED', 'PAID', 'CHECKED_IN', 'CHECKED_OUT'] as $occupiedStatus) {
+                if (strpos($sql, "'$occupiedStatus'") === false) {
+                    throw new RuntimeException('An occupied status is missing from the event list query.');
+                }
+            }
+            if (strpos($sql, "'CANCELLED'") !== false) {
+                throw new RuntimeException('Cancelled reservations must not occupy capacity.');
+            }
+            return new EventListTestStatement([
+                ['event_id' => 'concert', 'ticket_count' => 85],
             ]);
         }
         return new EventListTestStatement($this->events);
@@ -95,6 +110,7 @@ foreach ([
     "require_once 'db.php';" => '',
     'require_once("cors.php");' => '',
     "require_once __DIR__ . '/votingPhase.php';" => '',
+    "require_once __DIR__ . '/reservationAvailability.php';" => '',
     'session_start();' => '$_SESSION = $testSession;',
 ] as $search => $replacement) {
     $source = str_replace($search, $replacement, $source, $count);
@@ -109,8 +125,16 @@ $live = eventRow('live', 'voting_live');
 $liveData = json_decode($live['event_json'], true);
 $liveData['checklist'] = [['id' => 'location', 'label' => 'Location bestätigt', 'checked' => true]];
 $live['event_json'] = json_encode($liveData);
+$concert = eventRow('concert', '');
+$concert['event_type'] = 'concert';
+$personalTasks = [['id' => 'task-1', 'text' => 'Security anrufen', 'completed' => false]];
+$concert['event_json'] = json_encode([
+    'promotionData' => ['ticketCapacity' => '100', 'ticketStatus' => 'Verfügbar'],
+    'personalTasks' => $personalTasks,
+]);
 $pdo = new EventListTestDatabase([
     $live,
+    $concert,
     eventRow('finished', 'finished', 'artist'),
     eventRow('transitioned', 'voting_live'),
     eventRow('empty', 'finished'),
@@ -129,7 +153,9 @@ if (($response['success'] ?? false) !== true) {
 }
 $events = array_column($response['events'], null, 'id');
 if (
-    count($events) !== 4
+    count($events) !== 5
+    || $events['concert']['reservationAvailability']['reservedTickets'] !== 85
+    || $events['concert']['promotionData']['ticketStatus'] !== 'Fast ausverkauft'
     || $events['live']['applicantCount'] !== 3
     || $events['live']['totalVoteCount'] !== 12
     || $events['finished']['winnerName'] !== 'Band'
@@ -139,6 +165,7 @@ if (
     || $events['empty']['winnerName'] !== null
     || $events['empty']['winnerVoteCount'] !== null
     || array_key_exists('checklist', $events['live'])
+    || array_key_exists('personalTasks', $events['concert'])
     || $pdo->winnerStatement->parameters !== ['finished', 'artist', 'transitioned', 'other']
 ) {
     throw new RuntimeException('Unexpected public voting data: ' . json_encode($response));
@@ -153,8 +180,11 @@ try {
     ob_end_clean();
 }
 $ownerEvents = array_column($ownerResponse['events'], null, 'id');
-if (($ownerEvents['live']['checklist'][0]['checked'] ?? null) !== true) {
-    throw new RuntimeException('The organizer must receive the saved checklist.');
+if (
+    ($ownerEvents['live']['checklist'][0]['checked'] ?? null) !== true
+    || ($ownerEvents['concert']['personalTasks'] ?? null) !== $personalTasks
+) {
+    throw new RuntimeException('The organizer must receive private event tasks and checklist data.');
 }
 
 echo "getEvents tests passed\n";

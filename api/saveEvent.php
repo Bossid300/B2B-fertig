@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/cors.php';
 require_once __DIR__ . '/votingPhase.php';
+require_once __DIR__ . '/reservationAvailability.php';
 
 $syncEventBannerUsage = static function ($pdo, $eventId, $ownerId, $eventData) {
     $promotionData = is_array($eventData['promotionData'] ?? null)
@@ -80,7 +81,8 @@ $input = json_decode(file_get_contents('php://input'), true);
 $input = is_array($input) ? $input : [];
 $updateOnly = !empty($input['updateOnly']);
 $promotionOnly = !empty($input['promotionOnly']);
-unset($input['updateOnly'], $input['promotionOnly']);
+$createOnly = !empty($input['createOnly']);
+unset($input['updateOnly'], $input['promotionOnly'], $input['createOnly']);
 
 if (empty($input['id'])) {
     http_response_code(400);
@@ -155,7 +157,7 @@ try {
         $input['updatedAt']
         ?? round(microtime(true) * 1000);
 
-    $stmt = $pdo->prepare("
+    $insertSql = "
         INSERT INTO events (
             id,
             owner_id,
@@ -175,6 +177,9 @@ try {
             :event_json,
             :updated_at
         )
+    ";
+    if (!$createOnly) {
+        $insertSql .= "
         ON DUPLICATE KEY UPDATE
             title = VALUES(title),
             venue = VALUES(venue),
@@ -182,7 +187,9 @@ try {
             event_type = VALUES(event_type),
             event_json = VALUES(event_json),
             updated_at = VALUES(updated_at)
-    ");
+        ";
+    }
+    $stmt = $pdo->prepare($insertSql);
 
     $pdo->beginTransaction();
 
@@ -197,6 +204,16 @@ try {
         ':id' => $eventId
     ]);
     $existingEvent = $existingStmt->fetch(PDO::FETCH_ASSOC);
+
+    if ($createOnly && $existingEvent) {
+        $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode([
+            'success' => false,
+            'error' => 'Diese Event-ID ist bereits vergeben. Bitte versuche es erneut.'
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
 
     $isOwner = $actorProfileId !== null
         && $existingEvent
@@ -444,7 +461,8 @@ try {
             'city',
             'timeline',
             'productionNotes',
-            'plannerLocked'
+            'plannerLocked',
+            'personalTasks'
         ] as $field) {
             if (array_key_exists($field, $storedEventData)) {
                 $input[$field] = $storedEventData[$field];
@@ -474,6 +492,30 @@ try {
 
         $venue = $existingEvent['venue'];
         $input['venue'] = $venue;
+    }
+
+    unset($input['reservationAvailability']);
+    $availability = null;
+    if (!$isVotingEvent && !$isExistingVoting) {
+        try {
+            $capacity = reservationCapacity($input);
+            $oldCapacity = reservationCapacity($storedEventData);
+        } catch (InvalidArgumentException $error) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => $error->getMessage()], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $reserved = $existingEvent && ($capacity !== null || $oldCapacity !== null)
+            ? reservedTicketCount($pdo, $eventId)
+            : 0;
+        if ($reserved > 0 && ($capacity === null || $capacity < $reserved)) {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => 'Das Kontingent darf nicht kleiner als die bereits reservierten Tickets sein oder entfernt werden.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $availability = reservationAvailability($capacity, $reserved);
     }
 
     $eventJson = json_encode($input, JSON_UNESCAPED_UNICODE);
@@ -526,12 +568,26 @@ try {
     echo json_encode([
         'success' => true,
         'eventId' => $eventId,
+        'reservationAvailability' => $availability,
         'session_detected' => !empty($actorProfileId)
     ]);
 
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
+    }
+
+    if (
+        $createOnly
+        && $e instanceof PDOException
+        && (int)($e->errorInfo[1] ?? 0) === 1062
+    ) {
+        http_response_code(409);
+        echo json_encode([
+            'success' => false,
+            'error' => 'Diese Event-ID ist bereits vergeben. Bitte versuche es erneut.'
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     http_response_code(500);

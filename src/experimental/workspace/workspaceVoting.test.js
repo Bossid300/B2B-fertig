@@ -93,7 +93,7 @@ test('workspace shows applications during the application phase and winners in r
   doesNotMatch(result, /Stimme abgeben|Voting bearbeiten/);
 });
 
-test('voting sidebar uses the crew profile search and favorites without dragging', () => {
+test('voting sidebar filters the crew profile search and favorites', () => {
   const application = { id: 'a', applicant_profile_id: 'p', applicant_name: 'Band', genre: 'Rock', pitch: 'Hallo' };
   const profiles = [
     { id: '1', name: 'Alpha', role: 'Künstler', city: 'Berlin' },
@@ -122,7 +122,8 @@ test('voting sidebar uses the crew profile search and favorites without dragging
   match(applicants, /Suche/);
   match(applicants, /Bewerber/);
   match(applicants, /Band/);
-  doesNotMatch(applicants, /draggable="true"/);
+  match(applicants, /draggable="true"/);
+  match(applicants, /workspace-source-card__drag-handle/);
 
   const searchView = renderToStaticMarkup(React.createElement(WorkspaceVotingContent, { ...props, activeTab: 'search', search: 'wIeN' }));
   match(searchView, /aria-label="Profile durchsuchen"/);
@@ -208,14 +209,39 @@ test('candidate management opens the portfolio without offering public voting', 
     if (node.type === 'button' && predicate(node)) return node;
     return React.Children.toArray(node.props?.children).map((child) => findButton(child, predicate)).find(Boolean) || null;
   };
-  const applicantButton = findButton(tree, (node) => node.props.className === 'w-full cursor-pointer text-left');
+  const applicantButton = findButton(tree, (node) => node.props.className === 'workspace-source-card__wrapper cursor-pointer text-left');
   applicantButton.props.onClick();
   deepEqual(selectedApplication, application);
-  const button = findButton(tree, (node) => node.props.children === 'Portfolio öffnen');
+  const button = findButton(tree, (node) => node.props['aria-label'] === 'Portfolio von Band öffnen');
   strictEqual(typeof button.props.onClick, 'function');
   button.props.onClick();
   deepEqual(portfolio, { id: 'p' });
   doesNotMatch(renderToStaticMarkup(tree), /Stimme abgeben/);
+});
+
+test('applicant card uses the compact crew layout and supplies its drag identity', () => {
+  const application = { id: 'a', applicant_profile_id: 'p', applicant_name: 'Band', genre: 'Rock', pitch: 'Hallo' };
+  const tree = WorkspaceVotingContent({
+    voting: { status: 'finished', winnerCandidateId: 'p' },
+    details: { applications: [application], voteCountsByCandidate: { p: 2 } },
+    profiles: [{ id: 'p', avatarUrl: '/avatar.png' }],
+  });
+  const markup = renderToStaticMarkup(tree);
+  match(markup, /workspace-source-card__avatar/);
+  match(markup, /workspace-source-card__drag-handle/);
+  match(markup, /Gewinner/);
+  match(markup, /2 Stimmen/);
+  match(markup, /Hallo/);
+  const findArticle = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'article') return node;
+    return React.Children.toArray(node.props?.children).map(findArticle).find(Boolean) || null;
+  };
+  const article = findArticle(tree);
+  strictEqual(article.props.draggable, true);
+  const data = {};
+  article.props.onDragStart({ dataTransfer: { setData: (type, value) => { data[type] = value; } } });
+  deepEqual(data, { 'application/x-gigsda-voting-applicant': 'a' });
 });
 
 test('favorites and search select profiles for inspection regardless of voting phase', () => {

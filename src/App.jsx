@@ -95,6 +95,7 @@ import {
 } from './services/apiService';
 
 import PricingPage from './PricingPage';
+import FeaturesPage from './FeaturesPage';
 import BillingCenter from './components/BillingCenter';
 
 import BudgetPlanner from './components/BudgetPlanner';
@@ -108,6 +109,7 @@ import StagePlannerTest from './pages/StagePlannerTest.jsx';
 
 
 const PATH_VIEWS = {
+  '/features': 'features',
   '/events': 'guestEvents',
   '/portfolios': 'radar',
   '/calendar': 'calendar',
@@ -124,6 +126,7 @@ const PATH_VIEWS = {
 
 const VIEW_PATHS = {
   landing: '/',
+  features: '/features',
   guestEvents: '/events',
   radar: '/portfolios',
   calendar: '/calendar',
@@ -1103,7 +1106,7 @@ useEffect(() => {
               {localStorage.getItem('gigsda_logged_in') === 'true' ? (
                 <GlobalNavigation view={view} setView={setView} />
               ) : (
-                <GuestNavigation view={view} setView={setView} />
+                <GuestNavigation activeView={view} setView={setView} />
               )}
 
             </div>
@@ -1167,6 +1170,10 @@ useEffect(() => {
           {/* 📑 GAST-WEICHE 1: WAS IST GIGSDA? */}
           {view === 'whatIsGigsda' && (
             <WhatIsGigsda setView={setView} />
+          )}
+
+          {view === 'features' && (
+            <FeaturesPage />
           )}
 
           {view === 'flyerPrint' && (

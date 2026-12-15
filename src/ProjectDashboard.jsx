@@ -379,7 +379,7 @@ currentEvents >= maxEvents;
       {!isCreatingEvent && (
         <>
           <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-xl">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-3">
               <div>
                 <span className="text-[10px] text-cyan-400 font-bold uppercase tracking-wider">// Backstage-Ebene</span>
                 <h2 className="text-xl font-bold text-white mt-0.5">Übersicht deiner Events</h2>
@@ -406,6 +406,18 @@ currentEvents >= maxEvents;
                 {showArchived
                   ? '🗂️ Archiv'
                   : '📂 Aktive'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.removeItem('gigsda_chat_target_profile_id');
+                  localStorage.setItem('gigsda_chat_target_scope', 'personal');
+                  setView('communitychat');
+                }}
+                className="bg-slate-800 border border-cyan-500/40 text-cyan-300 hover:border-cyan-400 hover:text-white font-black px-4 py-2 rounded-xl text-[11px] uppercase tracking-wider transition-all cursor-pointer"
+              >
+                💬 Privater Chat
               </button>
 
               <button

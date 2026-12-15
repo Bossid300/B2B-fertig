@@ -69,6 +69,13 @@ export default function GuestNavigation({ setView, activeView }) {
           >
             PREISE
           </button>
+
+          <button
+            onClick={() => handleNavClick('features')}
+            className={`${desktopBase} ${activeView === 'features' ? activeClass : inactiveClass}`}
+          >
+            FEATURES
+          </button>
         </div>
 
         {/* LOGIN */}
@@ -126,6 +133,12 @@ export default function GuestNavigation({ setView, activeView }) {
             }`}
           >
             💎 Preise
+          </button>
+          <button
+            onClick={() => handleNavClick('features')}
+            className={`${mobileBase} ${activeView === 'features' ? "bg-purple-500/10 border-purple-500/40 text-purple-400 font-bold" : "text-slate-400 border-transparent"}`}
+          >
+            ✨ FEATURES
           </button>
         </div>
       )}

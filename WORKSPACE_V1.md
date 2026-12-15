@@ -18,6 +18,25 @@ abhaken. Der auf- oder zugeklappte Zustand wird nicht gespeichert.
 
 ---
 
+## Event-Übersicht auf der Arbeitsfläche
+
+Ist ein Event aktiv, zeigt „Meine Events“ auf der leeren Arbeitsfläche eine
+Übersicht für Crew, Checkliste, Tickets und Voting sowie nächste Aufgaben.
+Crewkarten werden weiterhin im Bereich „Crew“ automatisch angezeigt, nicht aber
+unter „Meine Events“. Sobald dort Inhalte abgelegt werden, verschwindet die
+Übersicht. Die Checkliste zählt einzelne Punkte, nicht
+die unabhängig abhakbaren Phasen. Tickets zählen reservierte Plätze statt
+Reservierungen. Bei einem eigenen Voting zeigt die Voting-Karte je nach Phase
+die Anzahl der Einladungen, Bewerbungen, Stimmen oder Gewinner. Ohne verfügbare Zielzahl oder Berechtigung wird
+kein Prozentwert erfunden; eine Crew-Sollzahl ist derzeit nicht hinterlegt.
+Unter den Aufgaben stehen die Anzahlen aller Arbeitsplatz-Events und der
+Kategorien aus der Eventliste; ein Suchfilter verändert diese Zahlen nicht.
+Die Aufgaben zeigen verfügbare Checklisten-, Anfrage- und Ticketstände. Ein
+eigenständiger Veröffentlichungsstatus für Promotion ist noch nicht verfügbar
+und wird daher nicht als veröffentlicht ausgegeben.
+
+---
+
 ## 📦 KOMPONENTEN-ÜBERSICHT
 
 ### **Dateistruktur**

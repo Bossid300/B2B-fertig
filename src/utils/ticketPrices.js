@@ -2,6 +2,11 @@ function hasValue(value) {
   return value != null && String(value).trim() !== '';
 }
 
+export function formatTicketPrice(value) {
+  const text = String(value).trim();
+  return /^\d+(?:[.,]\d+)?$/.test(text) ? `${text} €` : text;
+}
+
 export function getTicketPricing(promotion) {
   return promotion.ticketPricing ?? (
     String(promotion.ticketPrice) === '0' && !hasValue(promotion.boxOfficePrice)

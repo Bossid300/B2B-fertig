@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS gigsda_event_reservations (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    event_id VARCHAR(128) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(254) NOT NULL,
+    phone VARCHAR(50) DEFAULT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    status ENUM('RESERVED', 'CHECKED_IN', 'CANCELLED') NOT NULL DEFAULT 'RESERVED',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_event_reservations_event (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,5 +1,60 @@
 # React + Vite
 
+## Event-Reservierungen
+
+Vor der Bereitstellung `api/migrations/007_create_event_reservations.sql` und
+anschließend `api/migrations/008_extend_event_reservation_status.sql` auf MariaDB
+anwenden. Letztere Migration erweitert nur die Statuswerte der vorhandenen Tabelle;
+bei bereits bestehender Tabelle ist sie ebenfalls erforderlich.
+`api/createEventReservation.php`, `api/getEventReservations.php`,
+`api/updateEventReservationStatus.php`, `api/getEventAvailability.php`,
+`api/reservationAvailability.php`, `api/getEvents.php` und `api/saveEvent.php`
+zusammen mit dem Frontend bereitstellen. Für das Kontingent ist keine weitere
+Tabelle erforderlich.
+
+Öffentlich sichtbare reguläre Live-Events können ohne Anmeldung reserviert werden,
+wenn unter „Tickets & Eventstatus“ ein positives ganzzahliges Kontingent hinterlegt
+ist. Dies gilt auch bei freiem Eintritt; Demo-Events und Votings sind ausgenommen.
+Ohne Kontingent sind Reservierungen und der Reservierungstab nicht freigeschaltet.
+Es erfolgt weder eine Zahlung noch eine automatische Bestätigungs-E-Mail.
+
+Die Summe von `quantity` für `RESERVED`, `PAID`, `CHECKED_IN` und
+`CHECKED_OUT` belegt das Kontingent; `CANCELLED` wird nicht
+mitgezählt. Ab 80 % Belegung lautet der berechnete Status
+„Fast ausverkauft“, bei voller Belegung „Ausverkauft“. Anfragen über die Restmenge
+und Kontingentänderungen unter die bereits belegte Menge werden serverseitig
+abgelehnt.
+
+Nur das angemeldete Eigentümerprofil kann im Arbeitsplatz im Tab „Reservierungen“
+die Einträge einsehen. Links stehen Suche und Statusfilter, in der Mitte die Liste
+und rechts die Details der ausgewählten Reservierung. Dort kann der Eigentümer
+`RESERVED` als `PAID` markieren, `PAID` und `CHECKED_IN` vor- und zurücksetzen
+und zwischen `CHECKED_IN` und `CHECKED_OUT` wechseln. Auch `PAID` kann zur
+Korrektur auf `RESERVED` zurückgesetzt werden. `CHECKED_OUT` bedeutet, dass
+bezahlte Gäste das Event vorübergehend verlassen haben; die Plätze bleiben belegt.
+Statusänderungen prüfen den erwarteten Ausgangsstatus und werden bei Konflikten
+abgelehnt. API und Frontend müssen zusammen aktualisiert werden.
+Die KPI „Reserviert“ zählt alle Einträge; „Bezahlt“ zählt die Reservierungen
+mit `PAID`, `CHECKED_IN` oder `CHECKED_OUT`. „Tickets“ summiert die belegenden
+Mengen, „Frei“ zeigt Kontingent minus belegte Tickets. Die Statusmarkierung
+wickelt keine Zahlung ab.
+
+## Tagesablauf im Arbeitsplatz
+
+Der Arbeitsplatz liest und speichert Programmpunkte über das bestehende
+`event.timeline`-Feld, das auch der Event-Planer verwendet. Es gibt keine zweite
+Datenquelle und keine zusätzliche Migration. Programmpunkte werden nach Uhrzeit
+sortiert; Veranstalter können Titel, Uhrzeit und die vorhandene Notiz bearbeiten,
+hinzufügen oder löschen. Die Event-Übersicht zeigt die Anzahl der gespeicherten
+Programmpunkte.
+
+## Persönliche Event-Aufgaben
+
+Veranstalter können im Dashboard einfache persönliche Aufgaben zum Event
+hinzufügen, abhaken und löschen. Die Aufgaben werden im bestehenden Event-Datensatz
+gespeichert und in der Eventliste nur dem Eigentümerprofil zurückgegeben; dafür
+ist keine zusätzliche Migration erforderlich.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

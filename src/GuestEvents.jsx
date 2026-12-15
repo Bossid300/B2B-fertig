@@ -539,6 +539,7 @@ return (
       {selectedPromoEvent && (
         <EventPromotionView
           event={selectedPromoEvent}
+          allowReservations
           onClose={() => setSelectedPromoEvent(null)}
           onNavigate={onNavigate}
         />

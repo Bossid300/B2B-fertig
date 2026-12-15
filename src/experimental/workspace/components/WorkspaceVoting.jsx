@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Heart, Search, Users } from 'lucide-react';
+import { ExternalLink, GripVertical, Heart, Search, Users } from 'lucide-react';
 import VotingCard from '../../../components/cards/VotingCard.jsx';
 import ProfileCard from '../../../components/cards/ProfileCard.jsx';
 import EventPromotionView from '../../../components/EventPromotionView.jsx';
@@ -87,51 +87,48 @@ export function WorkspaceVotingContent({
               {orderedApplications.map((application) => {
                 const voteCount = details.voteCountsByCandidate?.[application.applicant_profile_id] ?? 0;
                 const profile = profiles?.find((item) => String(item.id) === String(application.applicant_profile_id));
-                const banner = profile?.slide1_url || profile?.bannerUrl;
                 const avatar = profile?.avatarMediaUrl || profile?.avatarUrl;
+                const date = Number.isNaN(Date.parse(application.created_at)) ? 'Datum nicht verfügbar' : new Date(application.created_at).toLocaleString('de-AT', { dateStyle: 'medium', timeStyle: 'short' });
                 return (
-                  <article key={application.id} className="group flex flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-[#081120] shadow-lg transition-all duration-200 hover:border-cyan-400/70 hover:shadow-cyan-500/10">
-                    <button type="button" onClick={() => onApplicantSelect(application)} className="w-full cursor-pointer text-left">
-                      <div className="h-[3px] w-full bg-cyan-400" />
-                      <div className="relative h-28 overflow-hidden border-b border-slate-800/80 bg-slate-900">
-                        {banner ? (
-                          <img src={banner} alt="" className="h-full w-full object-cover opacity-85 transition-all duration-500 group-hover:scale-105 group-hover:opacity-100" />
-                        ) : (
-                          <div className="h-full w-full bg-gradient-to-br from-slate-900 via-[#0b162a] to-slate-950" />
-                        )}
-                        {isFinished && String(application.applicant_profile_id) === String(voting.winnerCandidateId) && (
-                          <span className="absolute right-2.5 top-2.5 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur-sm">Gewinner</span>
-                        )}
-                      </div>
-                      <div className="p-4 pt-1">
-                        <div className="flex items-start gap-3">
-                          <div className="relative z-10 -mt-6 h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 border-[#081120] bg-slate-900 shadow-xl">
-                            {avatar ? (
-                              <img src={avatar} alt="" className="h-full w-full object-cover" />
-                            ) : (
-                              <span aria-hidden="true" className="flex h-full w-full items-center justify-center font-mono text-sm font-black text-slate-400">
-                                {application.applicant_name.slice(0, 2).toUpperCase()}
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1 pt-0.5">
-                            <strong className="block break-words text-sm font-black uppercase tracking-tight text-white transition-colors group-hover:text-cyan-300">{application.applicant_name}</strong>
-                            <span className="mt-1 block text-xs text-cyan-300">{application.genre}</span>
-                          </div>
-                        </div>
-                        {application.pitch && <span className="mt-3 block whitespace-pre-wrap break-words border-t border-slate-800/80 pt-2.5 text-sm text-slate-300">{application.pitch}</span>}
-                        <span className={`mt-3 block break-words text-xs text-slate-500${application.pitch ? '' : ' border-t border-slate-800/80 pt-2.5'}`}>
-                          {Number.isNaN(Date.parse(application.created_at)) ? 'Datum nicht verfügbar' : new Date(application.created_at).toLocaleString('de-AT', { dateStyle: 'medium', timeStyle: 'short' })}
-                          {' · '}Profilreferenz: {application.applicant_profile_id}
+                  <article
+                    key={application.id}
+                    className="workspace-source-card"
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'copy';
+                      event.dataTransfer.setData('application/x-gigsda-voting-applicant', String(application.id));
+                    }}
+                  >
+                    <button type="button" onClick={() => onApplicantSelect(application)} className="workspace-source-card__wrapper cursor-pointer text-left">
+                      {avatar ? (
+                        <img src={avatar} alt="" className="workspace-source-card__avatar" />
+                      ) : (
+                        <span aria-hidden="true" className="workspace-source-card__avatar workspace-source-card__avatar--empty">
+                          {application.applicant_name.slice(0, 1).toUpperCase()}
                         </span>
-                        {(isLive || isFinished) && <span className="mt-3 block text-xs text-slate-400">{voteCount} {voteCount === 1 ? 'Stimme' : 'Stimmen'}</span>}
-                      </div>
+                      )}
+                      <span className="workspace-source-card__text">
+                        <strong>{application.applicant_name}</strong>
+                        <span>
+                          {application.genre}
+                          {(isLive || isFinished) && ` · ${voteCount} ${voteCount === 1 ? 'Stimme' : 'Stimmen'}`}
+                          {isFinished && String(application.applicant_profile_id) === String(voting.winnerCandidateId) && ' · Gewinner'}
+                        </span>
+                        <span className="sr-only">
+                          {application.pitch && `${application.pitch} · `}{date} · Profilreferenz: {application.applicant_profile_id}
+                        </span>
+                      </span>
                     </button>
-                    <div className="mx-4 mb-4 flex justify-end border-t border-slate-800/80 pt-2.5">
-                      <button type="button" onClick={() => onPortfolioOpen({ id: application.applicant_profile_id })} className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-300 transition-all hover:border-cyan-400 hover:bg-cyan-500/25 hover:text-white">
-                        Portfolio öffnen
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onPortfolioOpen({ id: application.applicant_profile_id })}
+                      aria-label={`Portfolio von ${application.applicant_name} öffnen`}
+                      title="Portfolio öffnen"
+                      className="shrink-0 text-cyan-300 hover:text-white"
+                    >
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </button>
+                    <GripVertical className="workspace-source-card__drag-handle" size={16} aria-hidden="true" />
                   </article>
                 );
               })}
@@ -299,6 +296,7 @@ export default function WorkspaceVoting({
   };
 
   const handleDrop = (dropEvent, slotIndex) => {
+    if (Array.from(dropEvent.dataTransfer.types).includes('application/x-gigsda-voting-applicant')) return;
     dropEvent.preventDefault();
     if (!canArrange) return;
     let payload;
@@ -431,7 +429,30 @@ export default function WorkspaceVoting({
         </>,
         contentTarget
       )}
-      <div className="workspace-promotion-container" ref={workareaRef} tabIndex={-1} aria-label="Voting-Arbeitsfläche">
+      <div
+        className="workspace-promotion-container"
+        ref={workareaRef}
+        tabIndex={-1}
+        aria-label="Voting-Arbeitsfläche"
+        onDragOver={(dragEvent) => {
+          if (Array.from(dragEvent.dataTransfer.types).includes('application/x-gigsda-voting-applicant')) {
+            dragEvent.preventDefault();
+            dragEvent.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={(dropEvent) => {
+          if (!Array.from(dropEvent.dataTransfer.types).includes('application/x-gigsda-voting-applicant')) return;
+          dropEvent.preventDefault();
+          const application = details?.applications?.find((item) =>
+            String(item.id) === dropEvent.dataTransfer.getData('application/x-gigsda-voting-applicant'));
+          if (application) {
+            handleApplicantSelect(application);
+          } else {
+            setProfileDetail({ error: 'Der Bewerber konnte nicht gefunden werden.' });
+            onShowDetails?.();
+          }
+        }}
+      >
         {actionProfile && (
           <div className="workspace-canvas__toolbar workspace-voting__toolbar" role="toolbar" aria-label="Profilaktionen" ref={actionToolbarRef}>
             <button type="button" className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-5 py-2.5 text-sm font-semibold text-cyan-300 transition hover:bg-cyan-500/20" onClick={() => onPortfolioOpen(actionProfile)}>

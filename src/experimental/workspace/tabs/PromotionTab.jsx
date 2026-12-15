@@ -21,6 +21,8 @@ export default function PromotionTab({
   canEdit = isOwner,
   promotionRestriction = '',
   saveError,
+  ticketStatus,
+  isVoting,
   promotionDate,
   promotionDateValid,
   onPromotionDateChange,
@@ -108,7 +110,7 @@ export default function PromotionTab({
     startTime: promoData.startTime,
     endTime: promoData.endTime, // <-- NEU hinzugefügt
     ticketPrice: promoData.ticketPrice,
-    ticketStatus: promoData.ticketStatus,
+    ticketStatus,
     fsk: promoData.fsk,
     lineup: promoData.lineup,
     amenities: promoData.amenities,
@@ -305,8 +307,8 @@ export default function PromotionTab({
               03 // Tickets & Eventstatus
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              <label className={`${labelClass} md:col-span-6`}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <label className={labelClass}>
                 <span>Eintritt</span>
                 <select value={ticketPricing} onChange={update('ticketPricing')} className={selectClass}>
                   <option value="paid">Ticketpreise</option>
@@ -315,9 +317,41 @@ export default function PromotionTab({
                 </select>
               </label>
 
+              <label className={labelClass}>
+                <span>Eventstatus</span>
+                {isVoting ? (
+                  <select value={promoData.ticketStatus ?? ''} onChange={update('ticketStatus')} className={selectClass}>
+                    <option value="">Bitte wählen</option>
+                    <option value="Verfügbar">Verfügbar</option>
+                    <option value="Fast ausverkauft">Fast ausverkauft</option>
+                    <option value="Ausverkauft">Ausverkauft</option>
+                  </select>
+                ) : (
+                  <div className={inputClass}>{ticketStatus || 'Kein Kontingent'}</div>
+                )}
+              </label>
+
+              <label className={labelClass}>
+                <span>FSK</span>
+                <select value={promoData.fsk ?? ''} onChange={update('fsk')} className={selectClass}>
+                  <option value="">Keine Angabe</option>
+                  <option value="Ohne Altersbeschränkung">0</option>
+                  <option value="Ab 12 Jahren">12</option>
+                  <option value="Ab 16 Jahren">16</option>
+                  <option value="Ab 18 Jahren">18</option>
+                </select>
+              </label>
+
+              {!isVoting && (
+                <label className={labelClass}>
+                  <span>Kontingent</span>
+                  <input type="number" min="1" max="4294967295" step="1" value={promoData.ticketCapacity ?? ''} onChange={update('ticketCapacity')} placeholder="Anzahl Tickets" className={inputClass} />
+                </label>
+              )}
+
               {ticketPricing === 'paid' && (
                 <>
-                  <label className={`${labelClass} md:col-span-3`}>
+                  <label className={labelClass}>
                     <span>Vorverkauf</span>
                     <input
                       value={promoData.ticketPrice ?? ''}
@@ -326,7 +360,7 @@ export default function PromotionTab({
                       className={inputClass}
                     />
                   </label>
-                  <label className={`${labelClass} md:col-span-3`}>
+                  <label className={labelClass}>
                     <span>Abendkasse</span>
                     <input
                       value={promoData.boxOfficePrice ?? ''}
@@ -339,27 +373,6 @@ export default function PromotionTab({
               )}
 
               <label className={`${labelClass} md:col-span-3`}>
-                <span>FSK</span>
-                <select value={promoData.fsk ?? ''} onChange={update('fsk')} className={selectClass}>
-                  <option value="">Keine Angabe</option>
-                  <option value="Ohne Altersbeschränkung">0</option>
-                  <option value="Ab 12 Jahren">12</option>
-                  <option value="Ab 16 Jahren">16</option>
-                  <option value="Ab 18 Jahren">18</option>
-                </select>
-              </label>
-
-              <label className={`${labelClass} md:col-span-6`}>
-                <span>Eventstatus</span>
-                <select value={promoData.ticketStatus ?? ''} onChange={update('ticketStatus')} className={selectClass}>
-                  <option value="">Bitte wählen</option>
-                  <option value="Verfügbar">Verfügbar</option>
-                  <option value="Fast ausverkauft">Fast ausverkauft</option>
-                  <option value="Ausverkauft">Ausverkauft</option>
-                </select>
-              </label>
-
-              <label className={`${labelClass} md:col-span-12`}>
                 <span>Ticketlink</span>
                 <input
                   type="text"

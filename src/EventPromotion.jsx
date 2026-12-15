@@ -12,6 +12,7 @@ import { FEATURES }
 from '../moduls/subscriptions/featureGates';
 import PromotionTab from './experimental/workspace/tabs/PromotionTab.jsx';
 import { getTicketPriceRows, getTicketPricing } from './utils/ticketPrices.js';
+import { isValidReservationCapacity } from './utils/reservationCapacity.js';
 import { AmenitySelector } from './components/AmenityTags.jsx';
 import { geocodeAddress } from './services/geoService';
 
@@ -84,6 +85,8 @@ const setPromoData = (value) => {
 const [workspaceSaveError, setWorkspaceSaveError] = useState('');
 const workspaceSaveSequence = useRef(0);
 const votingPromotionQueue = useRef(Promise.resolve());
+const ordinaryPromotionQueue = useRef(Promise.resolve());
+const [savedAvailability, setSavedAvailability] = useState(null);
 const currentUserId = localStorage.getItem('gigsda_profile_id');
 const isOwner = Boolean(activeEvent?.ownerId) && String(activeEvent.ownerId) === String(currentUserId);
 const isVoting = (activeEvent?.type || activeEvent?.event_type) === 'voting';
@@ -92,6 +95,10 @@ const [deadlineClock, setDeadlineClock] = useState(Date.now);
 const promotionEnded = isVoting && Number.isFinite(promotionDeadline) && deadlineClock >= promotionDeadline;
 const promotionDateUnavailable = isVoting && activeEvent?.promotionEditableUntil === null;
 const canEditPromotion = isOwner && !promotionEnded && !promotionDateUnavailable;
+const automaticStatus = (savedAvailability?.eventId === String(activeEvent?.id)
+  ? savedAvailability.availability
+  : activeEvent?.reservationAvailability)?.status || '';
+const displayedTicketStatus = isVoting ? promoData.ticketStatus : automaticStatus;
 const [promotionDate, setPromotionDate] = useState(activeEvent?.date || activeEvent?.event_date || '');
 const promotionDateRef = useRef(promotionDate);
 const promotionDateDirty = useRef(false);
@@ -138,7 +145,7 @@ const promoChecks = [
   promoData.ticketLink,
 
   getTicketPriceRows({ promotionData: promoData }).length > 0,
-  promoData.ticketStatus,
+  displayedTicketStatus,
   promoData.fsk,
   promoData.lineup
 ];
@@ -244,8 +251,12 @@ const handleSavePromotion = async () => {
 
   if (!activeEvent) return;
   if (isVoting && !canEditPromotion) return;
+  if (!isVoting && !isValidReservationCapacity(promoData.ticketCapacity)) {
+    setWorkspaceSaveError('Das Kontingent muss eine positive ganze Zahl sein.');
+    return;
+  }
   const savePromotionDate = workspace && promotionDateDirty.current && promotionDateValid;
-  const saveSequence = isVoting ? ++workspaceSaveSequence.current : 0;
+  const saveSequence = ++workspaceSaveSequence.current;
   const saveRevision = promotionRevision.current;
   const events =
     eventService.getEvents();
@@ -269,12 +280,12 @@ const handleSavePromotion = async () => {
     try {
       geo = address && (!isVoting || addressChanged) ? await geocodeAddress(address) : null;
     } catch (error) {
-      if (isVoting && saveRevision !== promotionRevision.current) return;
+      if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
       console.error('Promotion: Adresse konnte nicht aufgelöst werden.', error);
       setWorkspaceSaveError('Die Adresse konnte nicht verarbeitet werden. Bitte versuche es erneut.');
       return;
     }
-    if (isVoting && (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current)) return;
+    if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
 
     const updatedEvents = events.map(event => {
       if (event.id !== activeEvent.id) {
@@ -310,14 +321,12 @@ const handleSavePromotion = async () => {
     });
 
    
-  if (!isVoting) eventService.saveEvents(updatedEvents);
-
   const changedEvent =
     updatedEvents.find(event =>
       event.id === activeEvent.id
     );
 
-  if (!changedEvent && isVoting) {
+  if (!changedEvent) {
     setWorkspaceSaveError('Das Event konnte im lokalen Cache nicht gefunden werden.');
     return;
   }
@@ -352,26 +361,34 @@ const handleSavePromotion = async () => {
         return;
       }
     } else {
-      const save = eventService.saveEvent(changedEvent);
-      if (workspace) {
-        const saveSequence = ++workspaceSaveSequence.current;
-        save.then((result) => {
-          if (saveSequence !== workspaceSaveSequence.current) return;
-          if (!result?.success) {
-            setWorkspaceSaveError('Die Promotion konnte nicht gespeichert werden.');
-            console.error('Workspace: Promotion konnte nicht gespeichert werden.', result?.error);
-            return;
-          }
-          setWorkspaceSaveError('');
-          if (savePromotionDate && promotionDateRef.current === promotionDate) {
-            promotionDateDirty.current = false;
-          }
-          onPromotionSaved?.(changedEvent);
-        }).catch((error) => {
-          if (saveSequence !== workspaceSaveSequence.current) return;
-          console.error('Workspace: Promotion konnte nicht aktualisiert werden.', error);
-          setWorkspaceSaveError('Die Promotion konnte nicht aktualisiert werden.');
-        });
+      const save = ordinaryPromotionQueue.current.then(() => {
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return null;
+        return eventService.saveEvent(changedEvent, { optimistic: false });
+      });
+      ordinaryPromotionQueue.current = save.catch(() => {});
+      try {
+        const result = await save;
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current || !result) return;
+        if (!result.success) throw new Error(result.error?.message || result.error || 'Die Promotion konnte nicht gespeichert werden.');
+        setWorkspaceSaveError(result.cacheError || '');
+        promotionDirty.current = false;
+        if (savePromotionDate && promotionDateRef.current === promotionDate) {
+          promotionDateDirty.current = false;
+        }
+        if (result.reservationAvailability) {
+          setSavedAvailability({ eventId: String(activeEvent.id), availability: result.reservationAvailability });
+        }
+        const savedEvent = result.reservationAvailability ? {
+          ...changedEvent,
+          promotionData: { ...changedEvent.promotionData, ticketStatus: result.reservationAvailability.status || '' },
+          reservationAvailability: result.reservationAvailability
+        } : changedEvent;
+        onPromotionSaved?.(savedEvent);
+      } catch (error) {
+        if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
+        console.error('Promotion konnte nicht gespeichert werden.', error);
+        setWorkspaceSaveError(error instanceof Error ? error.message : 'Die Promotion konnte nicht gespeichert werden.');
+        return;
       }
     }
   }
@@ -440,6 +457,8 @@ if (workspace) {
           ? 'Das Eventende ist nicht verfügbar. Bitte prüfe Eventdatum und Endzeit.'
           : ''}
       saveError={workspaceSaveError}
+      ticketStatus={displayedTicketStatus}
+      isVoting={isVoting}
       promotionDate={promotionDate}
       promotionDateValid={promotionDateValid}
       onPromotionDateChange={handlePromotionDateChange}
@@ -562,7 +581,7 @@ return (
 
             <div>{getTicketPriceRows({ promotionData: promoData }).length ? '✅' : '🔴'} Ticketpreis</div>
 
-            <div>{promoData.ticketStatus ? '✅' : '🔴'} Eventstatus</div>
+            <div>{displayedTicketStatus ? '✅' : '🔴'} Eventstatus</div>
 
             <div>{promoData.fsk ? '✅' : '🔴'} FSK</div>
 
@@ -1061,10 +1080,17 @@ return (
 
 
 
+  {!isVoting && (
+  <div>
+    <label className="block text-xs uppercase text-slate-500 mb-2" htmlFor="promotion-ticket-capacity">Kontingent</label>
+    <input id="promotion-ticket-capacity" type="number" min="1" max="4294967295" step="1" value={promoData.ticketCapacity ?? ''} disabled={!canEditPromotion} onChange={(e) => setPromoData({ ...promoData, ticketCapacity: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white" placeholder="Anzahl Tickets" />
+  </div>
+  )}
   <div>
     <label className="block text-xs uppercase text-slate-500 mb-2">
       Eventstatus
     </label>
+    {isVoting ? (
     <select
       value={promoData.ticketStatus || ""}
       disabled={!canEditPromotion}
@@ -1081,6 +1107,9 @@ return (
       <option value="Fast ausverkauft">Fast ausverkauft</option>
       <option value="Ausverkauft">Ausverkauft</option>
     </select>
+    ) : (
+      <div className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-white">{displayedTicketStatus || 'Kein Kontingent'}</div>
+    )}
   </div>
 
 
@@ -1290,7 +1319,7 @@ Local Heroes`}
 
     <div>{getTicketPriceRows({ promotionData: promoData }).length ? '✅' : '🔴'} Ticketpreis</div>
 
-    <div>{promoData.ticketStatus ? '✅' : '🔴'} Eventstatus</div>
+    <div>{displayedTicketStatus ? '✅' : '🔴'} Eventstatus</div>
 
     <div>{promoData.fsk ? '✅' : '🔴'} FSK</div>
 
@@ -1342,7 +1371,7 @@ Local Heroes`}
             endTime: promoData.endTime,
 
             ticketPrice: promoData.ticketPrice,
-            ticketStatus: promoData.ticketStatus,
+            ticketStatus: displayedTicketStatus,
             fsk: promoData.fsk,
             lineup: promoData.lineup,
             amenities: promoData.amenities,

@@ -90,3 +90,27 @@ test('a rejected promotion save does not alter the local cache', async (t) => {
   strictEqual(result.success, false);
   strictEqual(cache, original);
 });
+
+test('ordinary promotion capacity is cached only after a successful save', async (t) => {
+  const original = JSON.stringify([{ id: 'EVT-5', promotionData: { ticketCapacity: '10' } }]);
+  let cache = original;
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({
+    json: async () => ({ success: false, error: 'Kontingent zu klein' })
+  }));
+  const changed = { id: 'EVT-5', promotionData: { ticketCapacity: '6' } };
+  const rejected = await eventService.saveEvent(changed, { optimistic: false });
+  strictEqual(rejected.success, false);
+  strictEqual(cache, original);
+
+  const availability = { capacity: 6, reservedTickets: 6, remaining: 0, status: 'Ausverkauft' };
+  fetchMock.mock.mockImplementation(async () => ({
+    json: async () => ({ success: true, reservationAvailability: availability })
+  }));
+  await eventService.saveEvent(changed, { optimistic: false });
+  strictEqual(JSON.parse(cache)[0].promotionData.ticketStatus, 'Ausverkauft');
+  deepStrictEqual(JSON.parse(cache)[0].reservationAvailability, availability);
+});

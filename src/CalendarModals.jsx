@@ -356,6 +356,7 @@ export function CalendarModals({
       {selectedEvent && (
         <EventPromotionView
           event={selectedEvent}
+          allowReservations
           onClose={() => setSelectedEvent(null)}
           onNavigate={setView}
         />

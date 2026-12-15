@@ -68,6 +68,69 @@ export async function getVotingDrafts() {
   return data.events;
 }
 
+export async function createEventReservation(reservation) {
+  return postJsonAction(
+    'createEventReservation.php',
+    reservation,
+    'Die Reservierung konnte nicht gespeichert werden.'
+  );
+}
+
+export async function updateEventReservationStatus(eventId, reservationId, status, previousStatus) {
+  const data = await postJsonAction(
+    'updateEventReservationStatus.php',
+    { event_id: String(eventId), reservation_id: String(reservationId), status, previous_status: previousStatus },
+    'Der Reservierungsstatus konnte nicht gespeichert werden.'
+  );
+  if (data.status !== status) {
+    throw new Error('Der Server hat einen ungültigen Reservierungsstatus zurückgegeben.');
+  }
+  return data;
+}
+
+export async function getEventAvailability(eventId) {
+  const response = await fetch(`${API_BASE}/getEventAvailability.php?event_id=${encodeURIComponent(eventId)}`, {
+    cache: 'no-store'
+  });
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Die Ticketverfügbarkeit konnte nicht geladen werden. Ungültige Serverantwort.');
+  }
+  const availability = data?.availability;
+  if (!response.ok || data?.success !== true || !availability ||
+      !(availability.capacity === null || (Number.isInteger(availability.capacity) && availability.capacity > 0 && availability.capacity <= 4294967295)) ||
+      !Number.isInteger(availability.reservedTickets) || availability.reservedTickets < 0 ||
+      !(availability.remaining === null || (Number.isInteger(availability.remaining) && availability.remaining >= 0)) ||
+      ![null, 'Verfügbar', 'Fast ausverkauft', 'Ausverkauft'].includes(availability.status) ||
+      (availability.capacity === null
+        ? availability.remaining !== null || availability.status !== null
+        : availability.remaining !== Math.max(0, availability.capacity - availability.reservedTickets) ||
+          availability.status === null || (availability.status === 'Ausverkauft') !== (availability.remaining === 0))) {
+    throw new Error(data?.error || 'Die Ticketverfügbarkeit konnte nicht geladen werden.');
+  }
+  return availability;
+}
+
+export async function getEventReservations(eventId) {
+  const response = await fetch(`${API_BASE}/getEventReservations.php?event_id=${encodeURIComponent(eventId)}`, {
+    cache: 'no-store'
+  });
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Die Reservierungen konnten nicht geladen werden. Ungültige Serverantwort.');
+  }
+  if (!response.ok || data?.success !== true || !Array.isArray(data.reservations)) {
+    throw new Error(data?.error || 'Die Reservierungen konnten nicht geladen werden.');
+  }
+  return data.reservations;
+}
+
 export async function getPublishedVotings() {
   const response = await fetch(`${API_BASE}/getEvents.php`);
   const data = await response.json();
@@ -83,7 +146,7 @@ export async function getPublishedVotings() {
   );
 }
 
-async function postVotingAction(endpoint, payload, fallbackMessage) {
+async function postJsonAction(endpoint, payload, fallbackMessage) {
   const response = await fetch(`${API_BASE}/${endpoint}`, {
     method: 'POST',
     headers: {
@@ -110,7 +173,7 @@ async function postVotingAction(endpoint, payload, fallbackMessage) {
 }
 
 export async function publishVoting(id) {
-  return postVotingAction(
+  return postJsonAction(
     'publishVoting.php',
     { id },
     'Voting konnte nicht veröffentlicht werden.'
@@ -118,7 +181,7 @@ export async function publishVoting(id) {
 }
 
 export async function deleteVotingDraft(id) {
-  return postVotingAction(
+  return postJsonAction(
     'deleteVotingDraft.php',
     { id },
     'Voting-Entwurf konnte nicht gelöscht oder abgebrochen werden.'
@@ -148,7 +211,7 @@ export async function getVotingApplicationDetails(votingId) {
 }
 
 export async function submitVotingApplication(application) {
-  return postVotingAction(
+  return postJsonAction(
     'submitVotingApplication.php',
     application,
     'Bewerbung konnte nicht gespeichert werden.'
@@ -156,7 +219,7 @@ export async function submitVotingApplication(application) {
 }
 
 export async function inviteVotingArtist(votingId, artistProfileId) {
-  return postVotingAction(
+  return postJsonAction(
     'inviteVotingArtist.php',
     { voting_id: votingId, artist_profile_id: artistProfileId },
     'Einladung konnte nicht gesendet werden.'
@@ -164,7 +227,7 @@ export async function inviteVotingArtist(votingId, artistProfileId) {
 }
 
 export async function respondVotingInvitation(requestId, status) {
-  return postVotingAction(
+  return postJsonAction(
     'respondVotingInvitation.php',
     { request_id: requestId, status },
     'Antwort konnte nicht gespeichert werden.'
@@ -172,7 +235,7 @@ export async function respondVotingInvitation(requestId, status) {
 }
 
 export async function deleteVotingInvitation(requestId) {
-  return postVotingAction(
+  return postJsonAction(
     'deleteVotingInvitation.php',
     { request_id: requestId },
     'Einladung konnte nicht entfernt werden.'
@@ -180,7 +243,7 @@ export async function deleteVotingInvitation(requestId) {
 }
 
 export async function withdrawVotingApplication(applicationId) {
-  return postVotingAction(
+  return postJsonAction(
     'withdrawVotingApplication.php',
     { application_id: applicationId },
     'Bewerbung konnte nicht zurückgezogen werden.'
@@ -188,7 +251,7 @@ export async function withdrawVotingApplication(applicationId) {
 }
 
 export async function castVotingVote(votingId, candidateProfileId) {
-  return postVotingAction(
+  return postJsonAction(
     'castVotingVote.php',
     {
       voting_id: votingId,
@@ -441,6 +504,29 @@ export async function saveMessage(message) {
 export async function getMessages(eventId) {
   const response = await fetch(
     `${API_BASE}/getMessages.php?eventId=${eventId}`
+  );
+
+  return await response.json();
+}
+
+export async function getPersonalMessages() {
+  const response = await fetch(
+    `${API_BASE}/getPersonalMessages.php`
+  );
+
+  return await response.json();
+}
+
+export async function sendPersonalMessage(message) {
+  const response = await fetch(
+    `${API_BASE}/sendPersonalMessage.php`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(message)
+    }
   );
 
   return await response.json();

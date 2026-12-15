@@ -1,11 +1,15 @@
 <?php
 
+require_once __DIR__ . '/../reservationAvailability.php';
+
 class EventTestDatabase
 {
     public $row;
     public $written;
+    public $writtenSql;
     public $eventJson;
     public $bannerUsages;
+    public $reservedTickets = 0;
     private $inTransaction = false;
 
     public function __construct($row, $bannerUsages = [])
@@ -73,6 +77,7 @@ class EventTestStatement
             unset($usage);
         } elseif (strpos($this->sql, 'INSERT INTO events') !== false) {
             $this->database->written = $params;
+            $this->database->writtenSql = $this->sql;
         } elseif (strpos($this->sql, 'SET venue = :venue, event_date') !== false) {
             $this->database->written = $params;
             $this->database->eventJson = $params[':event_json'];
@@ -88,6 +93,9 @@ class EventTestStatement
 
     public function fetchColumn()
     {
+        if (strpos($this->sql, 'FROM gigsda_event_reservations') !== false) {
+            return $this->database->reservedTickets;
+        }
         if (strpos($this->sql, 'FROM media_usages') !== false) {
             foreach ($this->database->bannerUsages as $usage) {
                 if (
@@ -104,17 +112,18 @@ class EventTestStatement
             }
             return false;
         }
-        return $this->database->row['owner_id'];
+        return $this->database->row['owner_id'] ?? $this->database->written[':owner_id'];
     }
 }
 
-function runEventSave($row, $request, $expectSuccess = true, $actor = 'owner', $bannerUsages = [])
+function runEventSave($row, $request, $expectSuccess = true, $actor = 'owner', $bannerUsages = [], $reservedTickets = 0)
 {
     $source = file_get_contents(__DIR__ . '/../saveEvent.php');
     $replacements = [
         "require_once __DIR__ . '/db.php';" => '',
         "require_once __DIR__ . '/cors.php';" => '',
         "require_once __DIR__ . '/votingPhase.php';" => "require_once __DIR__ . '/../votingPhase.php';",
+        "require_once __DIR__ . '/reservationAvailability.php';" => '',
         'session_start();' => "\$_SESSION = ['profile_id' => \$actor];",
         "file_get_contents('php://input')" => '$testJson',
     ];
@@ -127,6 +136,7 @@ function runEventSave($row, $request, $expectSuccess = true, $actor = 'owner', $
     }
 
     $pdo = new EventTestDatabase($row, $bannerUsages);
+    $pdo->reservedTickets = $reservedTickets;
     $testJson = json_encode($request);
     ob_start();
     try {
@@ -142,7 +152,8 @@ function runEventSave($row, $request, $expectSuccess = true, $actor = 'owner', $
         $pdo->written,
         $pdo->eventJson ? json_decode($pdo->eventJson, true) : null,
         $response,
-        $pdo->bannerUsages
+        $pdo->bannerUsages,
+        $pdo->writtenSql
     ];
 }
 
@@ -152,6 +163,36 @@ function expectSame($expected, $actual, $message)
         throw new RuntimeException($message . ': ' . json_encode($actual));
     }
 }
+
+$existingEvent = [
+    'owner_id' => 'owner',
+    'event_type' => 'concert',
+    'venue' => 'Club',
+    'event_date' => '2027-01-01',
+    'event_json' => json_encode(['title' => 'Original'])
+];
+[$collisionWrite, , $collisionResponse] = runEventSave($existingEvent, [
+    'id' => 'EVT-1234',
+    'title' => 'New event',
+    'createOnly' => true
+], false);
+expectSame(null, $collisionWrite, 'Create-only must not overwrite an existing event');
+expectSame(false, $collisionResponse['success'], 'Create-only collision must fail');
+expectSame(
+    'Diese Event-ID ist bereits vergeben. Bitte versuche es erneut.',
+    $collisionResponse['error'],
+    'Create-only collision must be reported'
+);
+[$newWrite, $newEventJson, , , $newInsertSql] = runEventSave(null, [
+    'id' => 'EVT-1234',
+    'title' => 'New event',
+    'type' => 'Clubshow',
+    'ownerId' => 'owner',
+    'createOnly' => true
+]);
+expectSame('EVT-1234', $newWrite[':id'], 'Create-only inserts a new event');
+expectSame(false, strpos($newInsertSql, 'ON DUPLICATE KEY UPDATE'), 'Create-only insert must reject concurrent duplicates');
+expectSame(false, array_key_exists('createOnly', $newEventJson), 'Create-only must not be stored in event data');
 
 $checklistRow = [
     'owner_id' => 'owner',
@@ -174,6 +215,29 @@ expectSame(
     [['id' => 'location', 'label' => 'Location bestätigt', 'checked' => true]],
     $checklistSaved['checklist'],
     'Other event saves must not overwrite the checklist'
+);
+
+$personalTasks = [['id' => 'task-1', 'text' => 'Security anrufen', 'completed' => false]];
+$personalTasksRow = [
+    'owner_id' => 'owner',
+    'event_type' => 'concert',
+    'venue' => 'Club',
+    'event_date' => '2027-01-01',
+    'event_json' => json_encode(['title' => 'Event', 'personalTasks' => $personalTasks]),
+];
+[, $personalTasksSaved] = runEventSave($personalTasksRow, [
+    'id' => 'EVT-personal-tasks',
+    'ownerId' => 'owner',
+    'type' => 'concert',
+    'title' => 'Event',
+    'event_date' => '2027-01-01',
+    'venue' => 'Club',
+    'personalTasks' => [['id' => 'task-2', 'text' => 'Manipulierter Task', 'completed' => true]],
+], true, 'crew');
+expectSame(
+    $personalTasks,
+    $personalTasksSaved['personalTasks'],
+    'Non-owner event saves must not alter private personal tasks'
 );
 
 $promotion = [
@@ -391,5 +455,25 @@ $overnight = votingPromotionDeadline(['promotionData' => ['startTime' => '20:00'
 expectSame('2027-01-02T02:00:00+01:00', $overnight->format(DATE_ATOM), 'Earlier end time is on the following day');
 $overnightFallback = votingPromotionDeadline(['startTime' => '20:00', 'promotionData' => ['startTime' => '', 'endTime' => '02:00']], '2027-01-01');
 expectSame('2027-01-02T02:00:00+01:00', $overnightFallback->format(DATE_ATOM), 'Voting start time is used when promotion has no start time');
+
+$capacityRow = [
+    'owner_id' => 'owner', 'event_type' => 'concert', 'venue' => 'Club',
+    'event_date' => '2027-01-01',
+    'event_json' => json_encode(['promotionData' => ['ticketCapacity' => '10']])
+];
+$capacityRequest = ['id' => 'EVT-1', 'type' => 'concert', 'ownerId' => 'owner', 'promotionData' => ['ticketCapacity' => '6']];
+[, $saved, $response] = runEventSave($capacityRow, $capacityRequest, false, 'owner', [], 7);
+expectSame(false, $response['success'], 'Capacity below reserved tickets must be rejected');
+expectSame(null, $saved, 'Rejected capacity must not be stored');
+$capacityRequest['promotionData']['ticketCapacity'] = '';
+[, $saved, $response] = runEventSave($capacityRow, $capacityRequest, false, 'owner', [], 7);
+expectSame(false, $response['success'], 'Capacity cannot be removed while tickets are reserved');
+$capacityRequest['promotionData']['ticketCapacity'] = '7';
+[, $saved, $response] = runEventSave($capacityRow, $capacityRequest, true, 'owner', [], 7);
+expectSame('7', $saved['promotionData']['ticketCapacity'], 'Capacity may equal reserved tickets');
+expectSame('Ausverkauft', $response['reservationAvailability']['status'], 'Saved capacity returns automatic status');
+$capacityRequest['promotionData']['ticketCapacity'] = '0';
+[, $saved, $response] = runEventSave($capacityRow, $capacityRequest, false, 'owner', [], 0);
+expectSame(false, $response['success'], 'Zero capacity must be rejected');
 
 echo "saveEvent tests passed\n";

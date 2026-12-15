@@ -1,0 +1,3 @@
+ALTER TABLE gigsda_event_reservations
+    MODIFY COLUMN status ENUM('RESERVED', 'CHECKED_IN', 'CANCELLED', 'PAID', 'CHECKED_OUT')
+        NOT NULL DEFAULT 'RESERVED';

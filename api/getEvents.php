@@ -6,6 +6,7 @@ require_once 'db.php';
 
 require_once("cors.php");
 require_once __DIR__ . '/votingPhase.php';
+require_once __DIR__ . '/reservationAvailability.php';
 
 session_start();
 
@@ -41,6 +42,7 @@ try {
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     $applicationCounts = [];
     $voteCounts = [];
+    $reservedTickets = [];
 
     if (!$draftScope) {
         $countStmt = $pdo->query("
@@ -62,6 +64,15 @@ try {
         foreach ($voteCountStmt->fetchAll(PDO::FETCH_ASSOC) as $voteCountRow) {
             $voteCounts[(string)$voteCountRow['voting_id']] =
                 (int)$voteCountRow['vote_count'];
+        }
+        $reservationStmt = $pdo->query("
+            SELECT BINARY event_id AS event_id, SUM(quantity) AS ticket_count
+            FROM gigsda_event_reservations
+            WHERE status IN (" . RESERVATION_OCCUPIED_STATUSES_SQL . ")
+            GROUP BY BINARY event_id
+        ");
+        foreach ($reservationStmt->fetchAll(PDO::FETCH_ASSOC) as $reservationRow) {
+            $reservedTickets[(string)$reservationRow['event_id']] = (int)$reservationRow['ticket_count'];
         }
     }
 
@@ -128,8 +139,19 @@ try {
 
         $event['ownerId'] = $row['owner_id'];
         $event['owner_id'] = $row['owner_id'];
+        if (($row['event_type'] ?? null) !== 'voting') {
+            $availability = reservationAvailability(
+                reservationCapacity($jsonData),
+                $reservedTickets[(string)$row['id']] ?? 0
+            );
+            $event['reservationAvailability'] = $availability;
+            $event['ticketStatus'] = $availability['status'] ?? '';
+            if (isset($event['promotionData']) && is_array($event['promotionData'])) {
+                $event['promotionData']['ticketStatus'] = $availability['status'] ?? '';
+            }
+        }
         if ($sessionProfileId === null || (string)$row['owner_id'] !== (string)$sessionProfileId) {
-            unset($event['checklist']);
+            unset($event['checklist'], $event['personalTasks']);
         }
         if (($row['event_type'] ?? null) === 'voting') {
             $promotionDeadline = votingPromotionDeadline($jsonData, $row['event_date'] ?? null);

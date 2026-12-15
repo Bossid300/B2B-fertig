@@ -83,7 +83,7 @@ export const eventService = {
     );
   },
 
-  async saveEvent(event, { updateOnly = false, promotionOnly = false, promotionDateChanged = false } = {}) {
+  async saveEvent(event, { updateOnly = false, promotionOnly = false, promotionDateChanged = false, optimistic = true } = {}) {
     if (promotionOnly) {
       try {
         const payload = {
@@ -157,10 +157,9 @@ export const eventService = {
             ...events
           ];
 
-    localStorage.setItem(
-      EVENTS_KEY,
-      JSON.stringify(updatedEvents)
-    );
+    if (optimistic) {
+      localStorage.setItem(EVENTS_KEY, JSON.stringify(updatedEvents));
+    }
 
     try {
       const result =
@@ -171,6 +170,24 @@ export const eventService = {
           }
         );
 
+      if (!optimistic && result?.success) {
+        try {
+          const latestEvents = this.getEvents();
+          const savedEvent = result.reservationAvailability
+            ? {
+                ...event,
+                promotionData: { ...event.promotionData, ticketStatus: result.reservationAvailability.status || '' },
+                reservationAvailability: result.reservationAvailability
+              }
+            : event;
+          this.saveEvents(latestEvents.some((item) => item && String(item.id || item.eventId || item._id) === String(eventId))
+            ? latestEvents.map((item) => item && String(item.id || item.eventId || item._id) === String(eventId) ? { ...item, ...savedEvent } : item)
+            : [...latestEvents, savedEvent]);
+        } catch (error) {
+          console.error('Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.', error);
+          return { ...result, cacheError: 'Das Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.' };
+        }
+      }
       return result;
     } catch (e) {
       console.error(

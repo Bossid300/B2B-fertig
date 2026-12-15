@@ -111,7 +111,9 @@ export default function ProfileHeaderBox({
   });
 
   const displayName = localStorage.getItem('gigsda_user_name') || '';
-  const isMyOwnProfile = currentProfileId === localStorage.getItem('gigsda_profile_id');
+  const loggedInProfileId = localStorage.getItem('gigsda_profile_id');
+  const isMyOwnProfile = Boolean(currentProfileId && loggedInProfileId)
+    && String(currentProfileId) === String(loggedInProfileId);
   const canEditSlider = isMyOwnProfile;
   const activeFields = profileData || localFields || { name: displayName, role: "Künstler" };
   const allEvents =  eventService.getEvents();
@@ -621,7 +623,7 @@ const submitB2BRequest = async (project) => {
           ${isFavorite ? 'bg-amber-950/40 border-amber-500 text-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.1)]' : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'}`}>
             <span>{isFavorite ? '★' : '☆'}</span> {isFavorite ? 'Aktiv' : 'Favorit'}
           </button>
-          {isOwner && (
+          {isMyOwnProfile && (
           <button type="button" onClick={() => { localStorage.setItem('gigsda_current_view', 'crewfavoriten'); 
             if (typeof setView === 'function') { setView('crewfavoriten'); } window.location.reload(); }} 
             className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-cyan-900/50 bg-cyan-950/20 text-cyan-400 

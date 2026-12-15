@@ -1,8 +1,22 @@
+import {
+  CalendarDays,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  Megaphone,
+  MessageSquare,
+  Ticket,
+  Users,
+  Vote,
+  Wallet,
+} from 'lucide-react';
 import EventsTab from './tabs/EventsTab.jsx';
 import CrewTab from './tabs/CrewTab.jsx';
 import CommunicationTab from './tabs/CommunicationTab.jsx';
 import BudgetTab from './tabs/BudgetTab.jsx';
 import DocumentsTab from './tabs/DocumentsTab.jsx';
+import TimelineTab from './tabs/TimelineTab.jsx';
+import { ReservationFilters } from './components/EventReservations.jsx';
 
 export default function WorkspaceTabContainer({
   events = [],
@@ -27,17 +41,33 @@ export default function WorkspaceTabContainer({
   onToggleCollapse,
   showVotingTab = false,
   showChecklistTab = false,
+  showReservationsTab = false,
+  reservationStatus,
+  onReservationStatusChange,
+  reservationSearch,
+  onReservationSearchChange,
+  timelineItems = [],
+  selectedTimelineItemId,
+  onTimelineItemSelect,
 }) {
   // Tabs sind immer sichtbar, aber nur Events sind vor der Eventöffnung aktiv
   const availableTabs = [
-    { id: 'events', label: 'Meine Events', alwaysVisible: true },
-    { id: 'checklist', label: 'Checkliste', alwaysVisible: showChecklistTab },
-    { id: 'voting', label: 'Voting', alwaysVisible: showVotingTab },
-    { id: 'promotion', label: 'Promotion', alwaysVisible: activeEvent },
-    { id: 'crew', label: 'Crew', alwaysVisible: activeEvent },
-    { id: 'communication', label: 'Kommunikation', alwaysVisible: activeEvent },
-    { id: 'budget', label: 'Budget', alwaysVisible: activeEvent },
-    { id: 'documents', label: 'Dokumente', alwaysVisible: activeEvent }
+    { id: 'events', label: 'Meine Events', Icon: CalendarDays, alwaysVisible: true },
+    { id: 'checklist', label: 'Checkliste', Icon: ClipboardCheck, alwaysVisible: showChecklistTab },
+    { id: 'promotion', label: 'Promotion', Icon: Megaphone, alwaysVisible: activeEvent },
+    { id: 'crew', label: 'Crew', Icon: Users, alwaysVisible: activeEvent },
+    { id: 'communication', label: 'Kommunikation', Icon: MessageSquare, alwaysVisible: activeEvent },
+    { id: 'budget', label: 'Budget', Icon: Wallet, alwaysVisible: activeEvent },
+    { id: 'documents', label: 'Dokumente', Icon: FileText, alwaysVisible: activeEvent },
+    { id: 'reservations', label: 'Reservierungen', Icon: Ticket, alwaysVisible: showReservationsTab, module: true },
+    { id: 'voting', label: 'Voting', Icon: Vote, alwaysVisible: showVotingTab, module: true },
+    {
+      id: 'timeline',
+      label: 'Tagesablauf',
+      Icon: Clock,
+      alwaysVisible: Boolean(activeEvent && (activeEvent.event_type || activeEvent.type) !== 'voting'),
+      module: true,
+    }
   ];
 
   const visibleTabs = availableTabs.filter(tab => tab.alwaysVisible);
@@ -70,20 +100,21 @@ export default function WorkspaceTabContainer({
         </svg>
       </button>
       <div className="workspace-tabs-header">
-        {visibleTabs.map((tab) => (
+        {visibleTabs.map(({ id, label, Icon, module: isModule }) => (
           <button
-            key={tab.id}
+          key={id}
             type="button"
-            className={`workspace-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-            onClick={() => onTabChange(tab.id)}
+          className={`workspace-tab${isModule ? ' workspace-tab--module' : ''}${activeTab === id ? ' is-active' : ''}`}
+          onClick={() => onTabChange(id)}
           >
-            <span>{tab.label}</span>
-            {tab.id === 'crew' && (
+          <Icon className="workspace-tab__icon" size={16} aria-hidden="true" />
+          <span className="workspace-tab__label">{label}</span>
+          {id === 'crew' && (
                 <span
                     className={`workspace-tab-indicator workspace-tab-indicator--${crewIndicator}`}
                 />
             )}
-            {tab.id === 'communication' && hasCommunicationUnread && (
+          {id === 'communication' && hasCommunicationUnread && (
                 <span className="workspace-tab-indicator workspace-tab-indicator--unread" />
             )}
           </button>
@@ -93,6 +124,14 @@ export default function WorkspaceTabContainer({
       <div className="workspace-tabs-content">
         <div ref={promotionCheckRef} style={{ display: activeTab === 'promotion' ? undefined : 'none' }} />
         <div ref={votingContentRef} style={{ display: activeTab === 'voting' ? undefined : 'none' }} />
+        {activeTab === 'reservations' && showReservationsTab && (
+          <ReservationFilters
+            status={reservationStatus}
+            onStatusChange={onReservationStatusChange}
+            search={reservationSearch}
+            onSearchChange={onReservationSearchChange}
+          />
+        )}
         {activeTab === 'events' && (
           <EventsTab
             events={events}
@@ -100,6 +139,15 @@ export default function WorkspaceTabContainer({
             loadError={loadError}
             onEventSelect={onEventSelect}
             onCreateEvent={onCreateEvent}
+            activeEvent={activeEvent}
+          />
+        )}
+
+        {activeTab === 'timeline' && activeEvent && (
+          <TimelineTab
+            items={timelineItems}
+            selectedItemId={selectedTimelineItemId}
+            onSelect={onTimelineItemSelect}
           />
         )}
 

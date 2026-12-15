@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { 
   getEvents, 
   getVotingDrafts,
+  getEventReservations,
+  updateEventReservationStatus,
   getFavorites, 
   getPublicProfiles, 
   saveEvent, 
@@ -17,9 +19,17 @@ import WorkspaceDetailsPanel from './components/WorkspaceDetailsPanel.jsx';
 import WorkspaceVoting from './components/WorkspaceVoting.jsx';
 import { profileName } from './components/workspaceProfileLabels.js';
 import EventInfoBlock from './components/EventInfoBlock.jsx';
+import EventReservations, { ReservationCount } from './components/EventReservations.jsx';
+import WorkspaceEventDashboard from './components/WorkspaceEventDashboard.jsx';
+import WorkspaceTimelineEditor from './components/WorkspaceTimelineEditor.jsx';
+import { filterReservations } from './components/reservationFilters.js';
+import { hasReservationCapacity } from '../../utils/reservationCapacity.js';
 import WorkspaceTabContainer from './WorkspaceTabContainer.jsx';
 import ChecklistTab from './tabs/ChecklistTab.jsx';
+import { sortTimelineItems } from './tabs/timelineItems.js';
+import { createWorkspaceEvent } from './createWorkspaceEvent.js';
 import SheetRouter from '../../components/sheets/SheetRouter.jsx';
+import { getRoleSheet } from '../../components/sheets/roleSheetMap.js';
 import CreateEventForm from '../../CreateEventForm.jsx';
 import EventPromotion from '../../EventPromotion.jsx';
 import './workspace.css';
@@ -217,6 +227,7 @@ export default function ProjectWorkspace({
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [eventCreationNotice, setEventCreationNotice] = useState('');
   const [votingRefreshError, setVotingRefreshError] = useState('');
   const [selectedProfile, setSelectedProfile] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -224,6 +235,7 @@ export default function ProjectWorkspace({
   const [activeEventRef, setActiveEventRef] = useState(() => readActiveEvent());
   const [openSheetProfile, setOpenSheetProfile] = useState(null);
   const [openPortfolioProfile, setOpenPortfolioProfile] = useState(null);
+  const [chatTarget, setChatTarget] = useState(null);
   const [openProfileModal, setOpenProfileModal] = useState(null);
   const [openEventCreation, setOpenEventCreation] = useState(false);
   const [editingEvent, setEditingEvent] = useState(null);
@@ -238,6 +250,16 @@ export default function ProjectWorkspace({
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [tableDocuments, setTableDocuments] = useState([]);
   const [savingChecklistIds, setSavingChecklistIds] = useState([]);
+  const [reservationResult, setReservationResult] = useState(null);
+  const [votingInvitationsResult, setVotingInvitationsResult] = useState(null);
+  const [reservationRefresh, setReservationRefresh] = useState(0);
+  const [reservationStatus, setReservationStatus] = useState('all');
+  const [reservationSearch, setReservationSearch] = useState('');
+  const [reservationSelection, setReservationSelection] = useState(null);
+  const [timelineSelection, setTimelineSelection] = useState({ eventId: null, itemId: null });
+  const [reservationMutation, setReservationMutation] = useState(null);
+  const reservationMutationBusy = useRef(false);
+  const chatRequestSequence = useRef(0);
   const checklistSaves = useRef(new Set());
   
   useEffect(() => {
@@ -301,18 +323,127 @@ export default function ProjectWorkspace({
     profileId &&
     String(activeEvent.ownerId || activeEvent.owner_id) === String(profileId)
   );
+  const timelineItems = useMemo(
+    () => sortTimelineItems(activeEvent?.timeline),
+    [activeEvent?.timeline]
+  );
+  const selectedTimelineItem = timelineSelection.eventId === String(activeEvent?.id)
+    ? timelineItems.find((item) => String(item.id) === timelineSelection.itemId) || timelineItems[0] || null
+    : timelineItems[0] || null;
+  const selectedTimelineOrder = selectedTimelineItem
+    ? timelineItems.findIndex((item) => String(item.id) === String(selectedTimelineItem.id)) + 1
+    : null;
+  const reservationEventId = ownsActiveEvent && (activeEvent.event_type || activeEvent.type) !== 'voting'
+    ? String(activeEvent.id)
+    : null;
+  const reservationsEnabled = Boolean(reservationEventId && hasReservationCapacity(activeEvent?.promotionData?.ticketCapacity));
+  const currentReservationResult = reservationResult?.eventId === reservationEventId
+    && reservationResult.refresh === reservationRefresh
+    ? reservationResult
+    : null;
+  const reservations = currentReservationResult?.reservations ?? null;
+  const reservationError = currentReservationResult?.error || '';
+  const currentVotingInvitations = votingInvitationsResult?.eventId === String(activeEvent?.id)
+    ? votingInvitationsResult : null;
+  const visibleReservations = reservations === null
+    ? null
+    : filterReservations(reservations, reservationStatus, reservationSearch);
+  const selectedReservation = reservationSelection?.eventId === reservationEventId
+    ? visibleReservations?.find((item) => String(item.id) === reservationSelection.id) || null
+    : null;
+  const selectedReservationMutation = reservationMutation?.eventId === reservationEventId
+    && reservationMutation?.reservationId === String(selectedReservation?.id)
+    ? reservationMutation
+    : null;
 
   useEffect(() => {
-    if (!loading && activeTab === 'voting' && !ownsActiveVoting) {
-      setActiveTab('events');
-    }
-  }, [activeTab, loading, ownsActiveVoting]);
+    if (!reservationEventId) return undefined;
+    let cancelled = false;
+    getEventReservations(reservationEventId).then((items) => {
+      if (!cancelled) {
+        setReservationResult({ eventId: reservationEventId, refresh: reservationRefresh, reservations: items, error: '' });
+      }
+    }).catch((error) => {
+      console.error('Reservierungen konnten nicht geladen werden:', error);
+      if (!cancelled) {
+        setReservationResult({
+          eventId: reservationEventId, refresh: reservationRefresh, reservations: null,
+          error: error.message || 'Die Reservierungen konnten nicht geladen werden.'
+        });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [reservationEventId, reservationRefresh]);
 
   useEffect(() => {
-    if (!loading && activeTab === 'checklist' && !ownsActiveEvent) {
+    if (!ownsActiveVoting) return undefined;
+    let cancelled = false;
+    let sequence = 0;
+    const eventId = String(activeEvent.id);
+    const loadInvitations = async () => {
+      const current = ++sequence;
+      try {
+        const allRequests = await getCrewRequests({ includeVotingInvitations: true });
+        if (!cancelled && current === sequence) {
+          setVotingInvitationsResult({
+            eventId,
+            invitations: allRequests.filter((request) =>
+              request.requestType === 'voting_invitation' &&
+              String(request.eventId) === eventId &&
+              String(request.requesterProfileId) === String(profileId) &&
+              ['pending', 'accepted', 'declined'].includes(request.status)),
+            error: '',
+          });
+        }
+      } catch (error) {
+        console.error('Workspace: Voting-Einladungen konnten nicht geladen werden.', error);
+        if (!cancelled && current === sequence) {
+          setVotingInvitationsResult({ eventId, invitations: null, error: 'Einladungen konnten nicht geladen werden.' });
+        }
+      }
+    };
+    loadInvitations();
+    window.addEventListener('request-sent', loadInvitations);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('request-sent', loadInvitations);
+    };
+  }, [ownsActiveVoting, activeEvent?.id, profileId, activeTab]);
+
+  const handleReservationStatusChange = async (status) => {
+    if (!selectedReservation || !reservationEventId || reservationMutationBusy.current) return;
+    const eventId = reservationEventId;
+    const reservationId = String(selectedReservation.id);
+    reservationMutationBusy.current = true;
+    setReservationMutation({ eventId, reservationId, pending: true, error: '' });
+    try {
+      await updateEventReservationStatus(eventId, reservationId, status, selectedReservation.status);
+      setReservationResult((current) => current?.eventId === eventId && current.reservations
+        ? { ...current, reservations: current.reservations.map((item) =>
+          String(item.id) === reservationId ? { ...item, status } : item) }
+        : current);
+      setReservationMutation({ eventId, reservationId, pending: false, error: '' });
+    } catch (error) {
+      console.error('Reservierungsstatus konnte nicht gespeichert werden:', error);
+      setReservationMutation({
+        eventId, reservationId, pending: false,
+        error: error instanceof Error ? error.message : 'Der Reservierungsstatus konnte nicht gespeichert werden.'
+      });
+    } finally {
+      reservationMutationBusy.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!loading && (
+      (activeTab === 'voting' && !ownsActiveVoting) ||
+      (activeTab === 'checklist' && !ownsActiveEvent) ||
+      (activeTab === 'reservations' && !reservationsEnabled) ||
+      (activeTab === 'timeline' && (!activeEvent || (activeEvent.event_type || activeEvent.type) === 'voting'))
+    )) {
       setActiveTab('events');
     }
-  }, [activeTab, loading, ownsActiveEvent]);
+  }, [activeTab, loading, ownsActiveVoting, ownsActiveEvent, reservationsEnabled, activeEvent]);
 
   const refreshWorkspaceVotings = async () => {
     setVotingRefreshError('');
@@ -378,8 +509,18 @@ export default function ProjectWorkspace({
   };
 
   const handleSheetOpen = (profile) => {
-    console.log('Sheet öffnen für:', profile.name);
-    setOpenSheetProfile(profile);
+    const sheetProfile = profile?.profile || profile;
+    const roleLabel = profile?.roleLabel
+      || sheetProfile?.role
+      || sheetProfile?.type
+      || sheetProfile?.gewerk
+      || 'Crew';
+    const SheetComponent = profile?.profile
+      ? profile.SheetComponent
+      : getRoleSheet(roleLabel);
+
+    console.log('Sheet öffnen für:', sheetProfile?.name);
+    setOpenSheetProfile({ profile: sheetProfile, SheetComponent, roleLabel });
   };
 
   const handleProfileOpen = (profile) => {
@@ -391,9 +532,46 @@ export default function ProjectWorkspace({
     setOpenPortfolioProfile(profile);
   };
 
+  const openCommunication = (profile = null) => {
+    if (profile && profile.id == null) {
+      console.error('Workspace: Kommunikation kann ohne Profil-ID nicht geöffnet werden.');
+      return;
+    }
+
+    setChatTarget({
+      profileId: profile ? String(profile.id) : null,
+      profile,
+      requestId: ++chatRequestSequence.current
+    });
+    setActiveTab('communication');
+  };
+
+  const handleChatOpen = (profile) => openCommunication(profile);
+  const handleMessagesOpen = () => openCommunication();
+
   const handleEventCreate = () => {
+    setEventCreationNotice('');
     setEditingEvent(null);
     setOpenEventCreation(true);
+  };
+
+  const handleCreateEvent = async (values) => {
+    const event = await createWorkspaceEvent(
+      values,
+      localStorage.getItem('gigsda_profile_id'),
+      localStorage.getItem('gigsda_user_name')
+    );
+
+    setEvents((current) => [event, ...current]);
+    setLoadError('');
+    try {
+      const cachedEvents = eventService.getEvents();
+      eventService.saveEvents([event, ...cachedEvents]);
+    } catch (error) {
+      console.error('Workspace: Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.', error);
+      setEventCreationNotice('Das Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.');
+    }
+    handleEventCreationClose();
   };
 
   const handleEventEdit = (event) => {
@@ -419,6 +597,9 @@ export default function ProjectWorkspace({
         window.alert('Die Promotion konnte nicht geöffnet werden. Bitte versuche es erneut.');
         return;
       }
+    }
+    if (tab === 'reservations' && activeTab !== 'reservations') {
+      setReservationRefresh((value) => value + 1);
     }
     setActiveTab(tab);
   };
@@ -457,6 +638,55 @@ export default function ProjectWorkspace({
       setActiveEventRef(updatedEvent);
     }
     handleEventCreationClose();
+  };
+
+  const handlePersonalTasksChange = async (personalTasks) => {
+    if (!activeEvent || !ownsActiveEvent || (activeEvent.event_type || activeEvent.type) === 'voting') {
+      throw new Error('Nur der Veranstalter kann persönliche Aufgaben für dieses Event speichern.');
+    }
+    await handleEventSave({ ...activeEvent, personalTasks });
+  };
+
+  const handleTimelineItemSelect = (item) => {
+    setTimelineSelection({ eventId: String(activeEvent.id), itemId: String(item.id) });
+    setRightCollapsed(false);
+  };
+
+  const handleTimelineItemSave = async (item) => {
+    if (!activeEvent || !ownsActiveEvent) return;
+    const updatedTimeline = sortTimelineItems(timelineItems.map((current) => (
+      String(current.id) === String(item.id) ? { ...current, ...item } : current
+    )));
+    await handleEventSave({ ...activeEvent, timeline: updatedTimeline });
+  };
+
+  const handleTimelineItemAdd = async () => {
+    if (!activeEvent || !ownsActiveEvent) return;
+    const item = {
+      id: Date.now(),
+      time: '21:00',
+      task: 'Neuer Programmpunkt',
+      note: 'Beschreibung ergänzen',
+      editable: true,
+    };
+    await handleEventSave({
+      ...activeEvent,
+      timeline: sortTimelineItems([...timelineItems, item]),
+    });
+    setTimelineSelection({ eventId: String(activeEvent.id), itemId: String(item.id) });
+    setRightCollapsed(false);
+  };
+
+  const handleTimelineItemDelete = async (item) => {
+    if (!activeEvent || !ownsActiveEvent) return;
+    const remainingItems = sortTimelineItems(
+      timelineItems.filter((current) => String(current.id) !== String(item.id))
+    );
+    await handleEventSave({ ...activeEvent, timeline: remainingItems });
+    setTimelineSelection({
+      eventId: String(activeEvent.id),
+      itemId: remainingItems[0] ? String(remainingItems[0].id) : null,
+    });
   };
 
   const handleChecklistSave = async (eventId, checklist) => {
@@ -751,6 +981,21 @@ export default function ProjectWorkspace({
     };
 
 
+  const dashboard = activeEvent && (
+    <WorkspaceEventDashboard
+      key={activeEvent.id}
+      event={activeEvent}
+      events={events}
+      ownsEvent={ownsActiveEvent}
+      requests={requests}
+      reservations={reservations}
+      reservationError={reservationError}
+      invitations={currentVotingInvitations?.invitations ?? null}
+      invitationError={currentVotingInvitations?.error || ''}
+      onPersonalTasksChange={handlePersonalTasksChange}
+    />
+  );
+
   return (
     <div
       className={`workspace-app mt-2${leftCollapsed ? ' is-left-collapsed' : ''}${rightCollapsed ? ' is-right-collapsed' : ''}`}
@@ -764,6 +1009,14 @@ export default function ProjectWorkspace({
         activeEvent={activeEventRef}
         showVotingTab={ownsActiveVoting}
         showChecklistTab={ownsActiveEvent}
+        showReservationsTab={reservationsEnabled}
+        timelineItems={timelineItems}
+        selectedTimelineItemId={selectedTimelineItem?.id}
+        onTimelineItemSelect={handleTimelineItemSelect}
+        reservationStatus={reservationStatus}
+        onReservationStatusChange={setReservationStatus}
+        reservationSearch={reservationSearch}
+        onReservationSearchChange={setReservationSearch}
         profiles={profiles}
         favoriteIds={favoriteIds}
         profileStatuses={profileStatuses}
@@ -781,7 +1034,16 @@ export default function ProjectWorkspace({
       />
       <div className="workspace-main">
         <header className="workspace-header">
-          <EventInfoBlock event={activeEvent} crew={crew} profiles={profiles} requests={requests} />
+          <EventInfoBlock event={activeEvent} crew={crew} profiles={profiles} requests={requests}>
+            {reservationEventId && (
+              <ReservationCount reservations={reservations} error={reservationError} capacity={activeEvent.promotionData?.ticketCapacity} />
+            )}
+          </EventInfoBlock>
+          {eventCreationNotice && (
+            <p role="alert" className="m-4 text-sm text-amber-300">
+              {eventCreationNotice}
+            </p>
+          )}
           {votingRefreshError && (
             <p role="alert" className="m-4 text-sm text-rose-300">
               {votingRefreshError}
@@ -811,6 +1073,7 @@ export default function ProjectWorkspace({
               <CommunityChat
                 isVisible={activeTab === 'communication'}
                 onUnreadChange={setHasCommunicationUnread}
+                chatTarget={chatTarget}
               />
             </div>
           )}
@@ -823,6 +1086,37 @@ export default function ProjectWorkspace({
               event={activeEvent}
               onSave={handleChecklistSave}
               saving={savingChecklistIds.includes(String(activeEvent.id))}
+            />
+          )}
+          {activeTab === 'reservations' && reservationsEnabled && (
+            <EventReservations
+              reservations={visibleReservations}
+              error={reservationError}
+              onRetry={() => setReservationRefresh((value) => value + 1)}
+              filtered={reservationStatus !== 'all' || Boolean(reservationSearch.trim())}
+              selectedId={selectedReservation?.id}
+              onSelect={(reservation) => {
+                setReservationSelection({ eventId: reservationEventId, id: String(reservation.id) });
+                setRightCollapsed(false);
+              }}
+            />
+          )}
+          {activeTab === 'timeline' && activeEvent && (
+            <WorkspaceTimelineEditor
+              key={JSON.stringify([
+                activeEvent.id,
+                selectedTimelineItem?.id,
+                selectedTimelineItem?.time,
+                selectedTimelineItem?.task,
+                selectedTimelineItem?.note,
+              ])}
+              event={activeEvent}
+              item={selectedTimelineItem}
+              order={selectedTimelineOrder}
+              canEdit={ownsActiveEvent}
+              onAdd={handleTimelineItemAdd}
+              onSave={handleTimelineItemSave}
+              onDelete={handleTimelineItemDelete}
             />
           )}
           {activeTab === 'documents' && (
@@ -902,7 +1196,7 @@ export default function ProjectWorkspace({
           }
         }}
         >
-        {tableDocuments.length === 0 ? (
+        {tableDocuments.length === 0 ? (dashboard || (
 <div
     className="workspace-canvas"
     style={{
@@ -948,7 +1242,7 @@ export default function ProjectWorkspace({
         <p>• Budget-Verknüpfung</p>
     </div>
 </div>
-        ) : (
+        )) : (
           tableDocuments.map(doc => (
             <div
                 key={doc.id}
@@ -1006,7 +1300,9 @@ export default function ProjectWorkspace({
     </div>
 )}
           {['crew', 'events'].includes(activeTab) && (
+            ['events', 'crew'].map((tab) => (
               <WorkspaceCanvas
+                key={`${tab}-${activeEvent?.id ?? 'none'}`}
                 activeEvent={activeEvent}
                 profiles={profiles}
                 requests={requests}
@@ -1020,9 +1316,16 @@ export default function ProjectWorkspace({
                 onWithdrawRequest={handleWithdrawRequest}
                 onAddToCrew={handleAddToCrew}
                 onNotNeeded={handleNotNeeded}
+                onSheetOpen={handleSheetOpen}
+                onPortfolioOpen={handlePortfolioOpen}
+                onChatOpen={handleChatOpen}
+                onMessagesOpen={handleMessagesOpen}
                 onEventOpen={handleEventOpen}
-                hidden={activeTab === 'promotion'}
+                hidden={activeTab !== tab}
+                dashboard={tab === 'events' ? dashboard : null}
+                populateCrew={tab === 'crew'}
               />
+            ))
           )}
           {activeEvent && String(activeEvent.id) === String(promotionEventId) && (
             <div className="workspace-promotion-container" style={{ display: activeTab === 'promotion' ? undefined : 'none' }}>
@@ -1058,6 +1361,16 @@ export default function ProjectWorkspace({
           {activeTab !== 'promotion' && activeTab !== 'voting' && activeTab !== 'checklist' && (
             <WorkspaceDetailsPanel
                 selectedDocument={selectedDocument}
+                selectedTimelineItem={selectedTimelineItem}
+                selectedTimelineOrder={selectedTimelineOrder}
+                selectedReservation={selectedReservation}
+                onReservationStatusChange={handleReservationStatusChange}
+                reservationStatusPending={Boolean(reservationMutation?.pending)}
+                reservationStatusError={selectedReservationMutation?.error || ''}
+                onReservationRefresh={() => {
+                  setReservationMutation(null);
+                  setReservationRefresh((value) => value + 1);
+                }}
                 activeTab={activeTab}
               profile={selectedProfile} 
               event={activeEvent}
@@ -1072,6 +1385,7 @@ export default function ProjectWorkspace({
               onEventEdit={handleEventEdit}
               onSheetOpen={handleSheetOpen}
               onPortfolioOpen={handlePortfolioOpen}
+              onChatOpen={handleChatOpen}
               onProfileOpen={handleProfileOpen}
               allProfiles={profiles}
             />
@@ -1215,14 +1529,7 @@ export default function ProjectWorkspace({
               event={editingEvent}
               onBack={handleEventCreationClose}
               onSaveEvent={handleEventSave}
-              onCreateEvent={(newEvent) => {
-                handleEventCreationClose();
-                // Reload events
-                getWorkspaceEvents().then(setEvents).catch((error) => {
-                  console.error('Workspace: Events konnten nicht neu geladen werden.', error);
-                  setLoadError('Die Events konnten nicht neu geladen werden.');
-                });
-              }}
+              onCreateEvent={handleCreateEvent}
             />
           </div>
         </div>

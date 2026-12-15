@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import { deepStrictEqual } from 'node:assert';
-import { getTicketPriceRows, getTicketPricing } from './ticketPrices.js';
+import { formatTicketPrice, getTicketPriceRows, getTicketPricing } from './ticketPrices.js';
+
+test('adds euros to numeric prices without changing existing descriptions', () => {
+  deepStrictEqual(formatTicketPrice('10'), '10 €');
+  deepStrictEqual(formatTicketPrice('12,50'), '12,50 €');
+  deepStrictEqual(formatTicketPrice('20 € zzgl. Gebühren'), '20 € zzgl. Gebühren');
+  deepStrictEqual(formatTicketPrice('Eintritt frei'), 'Eintritt frei');
+});
 
 test('preserves legacy ticket prices and free entry', () => {
   deepStrictEqual(getTicketPriceRows({ promotionData: { ticketPrice: '25 €' } }), [

@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
-import { getTicketPriceRows } from '../utils/ticketPrices';
+import { formatTicketPrice, getTicketPriceRows } from '../utils/ticketPrices';
 import { AmenityBadges } from './AmenityTags';
 import ShareButton from './ShareButton';
+import EventReservationModal from './EventReservationModal';
+import { getEventAvailability } from '../services/apiService.js';
 
 export default function EventPromotionView({
   event,
   onClose,
   onNavigate,
+  allowReservations = false,
 }) {
+  const [reservationOpen, setReservationOpen] = useState(false);
+  const [availabilityState, setAvailabilityState] = useState(null);
+  const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
+        if (reservationOpen) return;
         onClose?.();
       }
     };
@@ -24,7 +31,7 @@ export default function EventPromotionView({
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [onClose]);
+  }, [onClose, reservationOpen]);
 
   const profileId =
     localStorage.getItem('gigsda_profile_id') || '';
@@ -39,6 +46,22 @@ export default function EventPromotionView({
   const canShareEvent = Boolean(shareEventId) && (
     !isVoting || ['application_open', 'voting_live', 'finished'].includes(event?.status)
   );
+  const canReserve = allowReservations && Boolean(shareEventId) && !isVoting
+    && event?.promotionData?.is_demo !== true && event?.is_demo !== true;
+  const availabilityKey = canReserve ? String(shareEventId) : null;
+  const currentAvailability = availabilityState?.eventId === availabilityKey
+    && availabilityState.refresh === availabilityRefresh ? availabilityState : null;
+  useEffect(() => {
+    if (!availabilityKey) return undefined;
+    let cancelled = false;
+    getEventAvailability(availabilityKey).then((availability) => {
+      if (!cancelled) setAvailabilityState({ eventId: availabilityKey, refresh: availabilityRefresh, availability, error: '' });
+    }).catch((error) => {
+      console.error('Ticketverfügbarkeit konnte nicht geladen werden:', error);
+      if (!cancelled) setAvailabilityState({ eventId: availabilityKey, refresh: availabilityRefresh, availability: null, error: error.message || 'Die Ticketverfügbarkeit konnte nicht geladen werden.' });
+    });
+    return () => { cancelled = true; };
+  }, [availabilityKey, availabilityRefresh]);
 
   const favoriteStorageKey =
     `gigsda_event_favorite_${encodeURIComponent(profileId || 'guest')}_${encodeURIComponent(String(eventId))}`;
@@ -181,13 +204,9 @@ export default function EventPromotionView({
 
   const ticketPriceRows = getTicketPriceRows(event);
 
-  const eventStatus =
-    promotionData.ticketStatus ||
-    event.ticketStatus ||
-    event.status ||
-    event.eventStatus ||
-    event.event_status ||
-    '';
+  const eventStatus = isVoting
+    ? (promotionData.ticketStatus || event.ticketStatus || event.status || event.eventStatus || event.event_status || '')
+    : ((canReserve ? currentAvailability?.availability : event.reservationAvailability)?.status || '');
 
   const fsk =
     promotionData.fsk ||
@@ -681,8 +700,14 @@ export default function EventPromotionView({
                   <span className="text-xs font-mono text-amber-400">04 // ADMISSION</span>
                 </div>
 
-                {(fsk || ticketPriceRows.length > 0) ? (
+                {(eventStatus || fsk || ticketPriceRows.length > 0) && (
                   <div className="space-y-3 text-sm border-t border-zinc-800 pt-4 mb-6">
+                    {eventStatus && (
+                      <div className="flex justify-between gap-4 border-b border-zinc-800/80 pb-2">
+                        <span className="text-zinc-400">Eventstatus</span>
+                        <span className="text-white font-bold text-right">{eventStatus}</span>
+                      </div>
+                    )}
                     {fsk && (
                       <div className="flex justify-between gap-4 border-b border-zinc-800/80 pb-2">
                         <span className="text-zinc-400">FSK</span>
@@ -695,16 +720,33 @@ export default function EventPromotionView({
                         className="flex justify-between gap-4 border-b border-zinc-800/80 pb-2"
                       >
                         <span className="text-zinc-400">{row.label}</span>
-                        <span className="text-amber-400 font-bold text-right">{row.value}</span>
+                        <span className="text-amber-400 font-bold text-right">{formatTicketPrice(row.value)}</span>
                       </div>
                     ))}
                   </div>
-                ) : (
+                )}
+                {!fsk && ticketPriceRows.length === 0 && (
                   <p className="text-sm text-zinc-400 mb-6">
                     Weitere Ticket- oder Preisdetails findest du über den Ticket-Link oder direkt beim Veranstalter.
                   </p>
                 )}
 
+                {canReserve && (currentAvailability?.error ? (
+                  <div className="mb-5 text-sm text-rose-400">
+                    <p role="alert">{currentAvailability.error}</p>
+                    <button type="button" className="mt-2 underline" onClick={() => setAvailabilityRefresh((value) => value + 1)}>Erneut versuchen</button>
+                  </div>
+                ) : !currentAvailability ? (
+                  <p role="status" className="mb-5 text-sm text-zinc-400">Ticketverfügbarkeit wird geladen …</p>
+                ) : currentAvailability.availability.capacity === null ? (
+                  <p className="mb-5 text-sm text-zinc-400">Reservierungen sind für dieses Event nicht freigeschaltet.</p>
+                ) : currentAvailability.availability.remaining === 0 ? (
+                  <span className="mb-5 inline-block text-sm font-bold text-rose-400">Ausverkauft</span>
+                ) : (
+                  <button type="button" onClick={() => setReservationOpen(true)} className="mb-5 inline-flex items-center justify-center bg-amber-400 px-5 py-3 text-xs font-black uppercase tracking-wider text-black transition hover:bg-amber-300">
+                    Ticket reservieren
+                  </button>
+                ))}
                 {hasTicketLink && (
                   <div className="bg-zinc-900 border border-amber-400/40 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
@@ -735,6 +777,7 @@ export default function EventPromotionView({
           </section>
         </main>
       </div>
+      {reservationOpen && <EventReservationModal eventId={shareEventId} onClose={() => setReservationOpen(false)} onAvailabilityChanged={() => setAvailabilityRefresh((value) => value + 1)} />}
     </div>
   );
 }

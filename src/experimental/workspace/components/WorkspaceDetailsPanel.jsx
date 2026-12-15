@@ -6,6 +6,20 @@ import EventCard from '../../../components/cards/EventCard.jsx';
 import EventPromotionView from '../../../components/EventPromotionView.jsx';
 import ProfileCard from '../../../components/cards/ProfileCard';
 import { saveCrewRequest } from '../../../services/apiService';
+import { reservationDate, reservationStatusLabel } from './reservationFilters.js';
+
+const reservationActions = {
+  RESERVED: [{ status: 'PAID', label: 'Als bezahlt markieren' }],
+  PAID: [
+    { status: 'CHECKED_IN', label: 'Check-In' },
+    { status: 'RESERVED', label: 'Zurück zu Reserviert' },
+  ],
+  CHECKED_IN: [
+    { status: 'CHECKED_OUT', label: 'Check-Out' },
+    { status: 'PAID', label: 'Zurück zu Bezahlt' },
+  ],
+  CHECKED_OUT: [{ status: 'CHECKED_IN', label: 'Check-In' }],
+};
 
 function profileName(profile) {
   return profile.name || profile.display_name || profile.user_name || profile.project_name || 'Unbenanntes Profil';
@@ -34,15 +48,122 @@ export default function WorkspaceDetailsPanel({
   onEventEdit,
   onSheetOpen,
   onPortfolioOpen,
+  onChatOpen,
   onProfileOpen,
   showEventPreview = false,
   allProfiles = [],
   selectedDocument,
+  selectedTimelineItem,
+  selectedTimelineOrder,
+  selectedReservation,
+  onReservationStatusChange,
+  reservationStatusPending,
+  reservationStatusError,
+  onReservationRefresh,
   activeTab,
 }) {
   const [previewEvent, setPreviewEvent] = useState(null);
 
   const ACTIONS = ['DETAILS', 'SHEET', 'PORTFOLIO', 'CHAT'];
+
+  if (activeTab === 'timeline') {
+    const responsible = selectedTimelineItem?.responsible;
+    const responsibleName = typeof responsible === 'string'
+      ? responsible
+      : responsible?.name || selectedTimelineItem?.responsibleName;
+    return (
+      <aside className="workspace-details" aria-label="Programmpunktdetails">
+        {selectedTimelineItem ? (
+          <>
+            <header className="workspace-details__header">
+              <div>
+                <p className="workspace-details__eyebrow">TAGESABLAUF · PUNKT {selectedTimelineOrder}</p>
+                <h2>{selectedTimelineItem.task || 'Programmpunkt'}</h2>
+              </div>
+            </header>
+            <div className="workspace-details__content">
+              <dl className="workspace-details__facts">
+                <div><dt>Beginn</dt><dd>{selectedTimelineItem.time || 'Nicht festgelegt'}</dd></div>
+                {selectedTimelineItem.endTime && (
+                  <div><dt>Ende</dt><dd>{selectedTimelineItem.endTime}</dd></div>
+                )}
+                {selectedTimelineItem.description && (
+                  <div><dt>Beschreibung</dt><dd>{selectedTimelineItem.description}</dd></div>
+                )}
+                {responsibleName && (
+                  <div><dt>Verantwortlich</dt><dd>{responsibleName}</dd></div>
+                )}
+                {(selectedTimelineItem.note || selectedTimelineItem.notes) && (
+                  <div><dt>Notizen</dt><dd>{selectedTimelineItem.note || selectedTimelineItem.notes}</dd></div>
+                )}
+                <div><dt>Reihenfolge</dt><dd>{selectedTimelineOrder}</dd></div>
+              </dl>
+            </div>
+          </>
+        ) : (
+          <div className="workspace-details__empty">
+            <span className="workspace-details__empty-icon" aria-hidden="true">+</span>
+            <h2>Programmpunkt auswählen</h2>
+            <p>Wähle einen Programmpunkt aus der Ablauf-Liste aus.</p>
+          </div>
+        )}
+      </aside>
+    );
+  }
+
+  if (activeTab === 'reservations') {
+    return (
+      <aside className="workspace-details" aria-label="Reservierungsdetails">
+        {selectedReservation ? (
+          <>
+            <header className="workspace-details__header">
+              <div>
+                <p className="workspace-details__eyebrow">RESERVIERUNG</p>
+                <h2>{selectedReservation.name}</h2>
+              </div>
+            </header>
+            <div className="workspace-details__content">
+              <dl className="workspace-details__facts">
+                <div><dt>Tickets</dt><dd>{selectedReservation.quantity}</dd></div>
+                <div><dt>Status</dt><dd>{reservationStatusLabel(selectedReservation.status)}</dd></div>
+                <div><dt>Reserviert am</dt><dd>{reservationDate(selectedReservation.created_at)}</dd></div>
+                <div><dt>E-Mail</dt><dd>{selectedReservation.email}</dd></div>
+                <div><dt>Telefon</dt><dd>{selectedReservation.phone || 'Nicht angegeben'}</dd></div>
+              </dl>
+              {reservationStatusError && (
+                <div className="mt-4 text-sm text-rose-400">
+                  <p role="alert">{reservationStatusError}</p>
+                  <button type="button" className="mt-2 underline" onClick={onReservationRefresh}>Reservierungen aktualisieren</button>
+                </div>
+              )}
+              {reservationActions[selectedReservation.status] && (
+                <div className="workspace-details__actions mt-4">
+                  <div className="workspace-details__action-grid">
+                    {reservationActions[selectedReservation.status].map((action) => (
+                      <button
+                        key={action.status}
+                        type="button"
+                        disabled={reservationStatusPending}
+                        onClick={() => onReservationStatusChange(action.status)}
+                      >
+                        {reservationStatusPending ? 'Wird gespeichert …' : action.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="workspace-details__empty">
+            <span className="workspace-details__empty-icon" aria-hidden="true">+</span>
+            <h2>Reservierung auswählen</h2>
+            <p>Wähle eine Reservierung aus der Liste aus.</p>
+          </div>
+        )}
+      </aside>
+    );
+  }
 
   if (workspaceStatus === 'Interessant') {
       ACTIONS.push('ANFRAGE');
@@ -149,6 +270,8 @@ export default function WorkspaceDetailsPanel({
         handlePortfolioClick();
       } else if (action === 'DETAILS') {
         handleProfileClick();
+      } else if (action === 'CHAT') {
+        onChatOpen?.(profile);
       } else if (action === 'ANFRAGE') {
           if (!event || !profile) return;
           const requesterProfileId =

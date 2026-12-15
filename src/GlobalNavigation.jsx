@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Menu, X } from 'lucide-react';
 import {
   getProfilesDb,
-  getCrewRequests
+  getCrewRequests,
+  getMessages,
+  getPersonalMessages
 } from './services/apiService';
 import { subscriptionService }
 from '../moduls/subscriptions/subscriptionService';
@@ -21,10 +23,26 @@ export default function GlobalNavigation({ view, setView, onLogout }) {
     setIsOpen(false);
   };
   const [incomingCount, setIncomingCount] = useState(0);
+  const [unreadChatChannels, setUnreadChatChannels] = useState({});
+  const [unreadPersonalChannels, setUnreadPersonalChannels] = useState({});
   const [profileData, setProfileData] = useState(null);
+  const knownChatMessagesRef = useRef({ eventId: null, ids: null });
+  const knownPersonalMessagesRef = useRef({ profileId: null, ids: null });
+  const personalChatErrorLoggedRef = useRef(false);
   const [avatarUrl, setAvatarUrl] = useState('https://via.placeholder.com/32');
   const regRole = localStorage.getItem('gigsda_reg_role') || "Gast";
   const currentProfileId = localStorage.getItem('gigsda_profile_id');
+  const unreadChatCount =
+    Object.keys(unreadChatChannels).length + Object.keys(unreadPersonalChannels).length;
+  const notificationCount = incomingCount + unreadChatCount;
+  const latestUnreadChatTarget = [
+    ...Object.entries(unreadChatChannels)
+    .filter(([channelId]) => channelId !== 'all')
+      .map(([channelId, createdAt]) => ({ scope: 'event', channelId, createdAt })),
+    ...Object.entries(unreadPersonalChannels)
+      .map(([channelId, createdAt]) => ({ scope: 'personal', channelId, createdAt }))
+  ].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0]
+    || (unreadChatChannels.all ? { scope: 'event', channelId: 'all' } : null);
 
   // ✅ Badge zählen
   useEffect(() => {
@@ -41,7 +59,7 @@ export default function GlobalNavigation({ view, setView, onLogout }) {
             ? JSON.parse(found.profile_json)
             : found;
 
-        setProfileData(profile);
+        setProfileData({ ...profile, id: found.id });
 
         setAvatarUrl(
           profile.avatarMediaUrl ||
@@ -74,7 +92,7 @@ useEffect(() => {
           r.status === 'pending' ||
           r.status === 'counter_offer'
         ) &&
-        r.requestedProfileId === currentUserId
+        String(r.requestedProfileId) === String(currentUserId)
       );
 
       setIncomingCount(open.length);
@@ -111,6 +129,216 @@ useEffect(() => {
   };
 }, [profileData]);
 
+useEffect(() => {
+  let cancelled = false;
+  let checking = false;
+
+  const checkChatMessages = async () => {
+    if (checking) return;
+    checking = true;
+
+    let activeEvent;
+    try {
+      activeEvent = JSON.parse(localStorage.getItem('gigsda_active_event') || 'null');
+    } catch (error) {
+      console.error('Aktives Event für Chat-Benachrichtigungen konnte nicht gelesen werden:', error);
+      knownChatMessagesRef.current = { eventId: null, ids: null };
+      setUnreadChatChannels({});
+      checking = false;
+      return;
+    }
+
+    const profileId = currentProfileId ? String(currentProfileId) : '';
+    if (!profileId || !activeEvent?.id) {
+      knownChatMessagesRef.current = { eventId: null, ids: null };
+      setUnreadChatChannels({});
+      checking = false;
+      return;
+    }
+
+    const eventId = String(activeEvent.id);
+    try {
+      const result = await getMessages(activeEvent.id);
+      if (result?.success === false) {
+        throw new Error(result.error || 'Chatnachrichten konnten nicht geladen werden.');
+      }
+
+      const messages = (result.messages || []).map((message) => ({
+        id: String(message.id),
+        senderId: String(message.sender_profile_id ?? ''),
+        channel: String(message.channel ?? 'all'),
+        createdAt: message.created_at || ''
+      }));
+      if (cancelled) return;
+
+      const getIncomingChannel = (message) => {
+        if (message.senderId === profileId) return null;
+        if (message.channel === 'all') return 'all';
+        return message.channel === profileId ? message.senderId : null;
+      };
+      const known = knownChatMessagesRef.current;
+
+      if (known.eventId !== eventId || !known.ids) {
+        knownChatMessagesRef.current = {
+          eventId,
+          ids: new Set(messages.map((message) => message.id))
+        };
+        const initialUnread = {};
+        if (view !== 'communitychat') {
+          messages.forEach((message) => {
+            const channel = getIncomingChannel(message);
+            if (channel) initialUnread[channel] = message.createdAt;
+          });
+        }
+        setUnreadChatChannels(initialUnread);
+        return;
+      }
+
+      const newUnread = {};
+      messages.forEach((message) => {
+        if (known.ids.has(message.id)) return;
+        known.ids.add(message.id);
+        const channel = getIncomingChannel(message);
+        if (channel) newUnread[channel] = message.createdAt;
+      });
+
+      if (view === 'communitychat') {
+        setUnreadChatChannels({});
+      } else if (Object.keys(newUnread).length > 0) {
+        setUnreadChatChannels((current) => ({ ...current, ...newUnread }));
+      }
+    } catch (error) {
+      if (!cancelled) {
+        console.error('Chat-Benachrichtigungen konnten nicht geladen werden:', error);
+      }
+    } finally {
+      checking = false;
+    }
+  };
+
+  const handleChatChannelRead = (event) => {
+    const { eventId, channelId, profileId, scope = 'event' } = event.detail || {};
+    if (String(profileId) !== String(currentProfileId) || channelId == null) return;
+
+    if (scope === 'personal') {
+      setUnreadPersonalChannels((current) => {
+        if (!current[String(channelId)]) return current;
+        const next = { ...current };
+        delete next[String(channelId)];
+        return next;
+      });
+      return;
+    }
+
+    if (String(eventId) !== knownChatMessagesRef.current.eventId) return;
+
+    setUnreadChatChannels((current) => {
+      if (!current[String(channelId)]) return current;
+      const next = { ...current };
+      delete next[String(channelId)];
+      return next;
+    });
+  };
+
+  checkChatMessages();
+  const interval = setInterval(checkChatMessages, 5000);
+  window.addEventListener('route-change', checkChatMessages);
+  window.addEventListener('active-event-updated', checkChatMessages);
+  window.addEventListener('chat-channel-read', handleChatChannelRead);
+
+  return () => {
+    cancelled = true;
+    clearInterval(interval);
+    window.removeEventListener('route-change', checkChatMessages);
+    window.removeEventListener('active-event-updated', checkChatMessages);
+    window.removeEventListener('chat-channel-read', handleChatChannelRead);
+  };
+}, [currentProfileId, view]);
+
+useEffect(() => {
+  let cancelled = false;
+  let checking = false;
+
+  const checkPersonalMessages = async () => {
+    if (checking) return;
+    checking = true;
+    const profileId = currentProfileId ? String(currentProfileId) : '';
+    if (!profileId) {
+      knownPersonalMessagesRef.current = { profileId: null, ids: null };
+      setUnreadPersonalChannels({});
+      checking = false;
+      return;
+    }
+
+    try {
+      const result = await getPersonalMessages();
+      if (result?.success === false) {
+        throw new Error(result.error || 'Persönliche Nachrichten konnten nicht geladen werden.');
+      }
+      personalChatErrorLoggedRef.current = false;
+      const messages = (result.messages || []).map((message) => ({
+        id: String(message.id),
+        senderId: String(message.sender_profile_id ?? ''),
+        recipientId: String(message.recipient_profile_id ?? ''),
+        createdAt: message.created_at || ''
+      }));
+      if (cancelled) return;
+
+      const known = knownPersonalMessagesRef.current;
+      const incomingConversation = (message) => (
+        message.recipientId === profileId && message.senderId !== profileId
+          ? message.senderId
+          : null
+      );
+      if (known.profileId !== profileId || !known.ids) {
+        knownPersonalMessagesRef.current = {
+          profileId,
+          ids: new Set(messages.map((message) => message.id))
+        };
+        const initialUnread = {};
+        if (view !== 'communitychat') {
+          messages.forEach((message) => {
+            const conversationId = incomingConversation(message);
+            if (conversationId) initialUnread[conversationId] = message.createdAt;
+          });
+        }
+        setUnreadPersonalChannels(initialUnread);
+        return;
+      }
+
+      const newUnread = {};
+      messages.forEach((message) => {
+        if (known.ids.has(message.id)) return;
+        known.ids.add(message.id);
+        const conversationId = incomingConversation(message);
+        if (conversationId) newUnread[conversationId] = message.createdAt;
+      });
+
+      if (view === 'communitychat') {
+        setUnreadPersonalChannels({});
+      } else if (Object.keys(newUnread).length > 0) {
+        setUnreadPersonalChannels((current) => ({ ...current, ...newUnread }));
+      }
+    } catch (error) {
+      if (!cancelled && !personalChatErrorLoggedRef.current) {
+        console.error('Persönliche Chat-Benachrichtigungen konnten nicht geladen werden:', error);
+        personalChatErrorLoggedRef.current = true;
+      }
+    } finally {
+      checking = false;
+    }
+  };
+
+  checkPersonalMessages();
+  const interval = setInterval(checkPersonalMessages, 5000);
+  window.addEventListener('route-change', checkPersonalMessages);
+
+  return () => {
+    cancelled = true;
+    clearInterval(interval);
+    window.removeEventListener('route-change', checkPersonalMessages);
+  };
+}, [currentProfileId, view]);
 
 
   
@@ -224,7 +452,13 @@ useEffect(() => {
           }`}
         >
           PREISE
-        </span>     
+        </span>
+        <span
+          onClick={() => triggerNav('features')}
+          className={`${desktopBase} ${view === 'features' ? activeClass : inactiveClass}`}
+        >
+          FEATURES
+        </span>
       </div>
 
       {/* RECHTS */}
@@ -256,17 +490,25 @@ useEffect(() => {
           </button>
 
           {/* 🔴 BADGE */}
-          {incomingCount > 0 && (
+          {notificationCount > 0 && (
             <span
               onClick={(e) => {
                 e.stopPropagation();
 
-                // 🔥 1. gehe ins Projekte Dashboard
-                if (typeof setView === 'function') {
-                  setView('projects');
+                if (unreadChatCount > 0) {
+                  localStorage.setItem(
+                    'gigsda_chat_target_profile_id',
+                    latestUnreadChatTarget?.channelId || 'all'
+                  );
+                  localStorage.setItem(
+                    'gigsda_chat_target_scope',
+                    latestUnreadChatTarget?.scope || 'event'
+                  );
+                  triggerNav('communitychat');
+                  return;
                 }
 
-                // 🔥 2. nach kurzer Zeit scrollen
+                triggerNav('projects');
                 setTimeout(() => {
                   const el = document.getElementById('incoming-requests');
 
@@ -290,9 +532,11 @@ useEffect(() => {
                 }, 400);
               }}
 
-
-              className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full animate-pulse cursor-pointer"            >
-              {incomingCount}
+              aria-label={`${notificationCount} ungelesene Nachrichten oder offene Anfragen`}
+              title={unreadChatCount > 0 ? 'Ungelesene Chatnachrichten öffnen' : 'Offene Anfragen öffnen'}
+              className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full animate-pulse cursor-pointer"
+            >
+              {notificationCount}
             </span>
 
           )}
@@ -391,7 +635,18 @@ useEffect(() => {
             }`}
           >
             💎 PREISE
-          </button>       
+          </button>
+
+          <button
+            onClick={() => triggerNav('features')}
+            className={`${mobileBase} ${
+              view === 'features'
+                ? "bg-purple-500/10 border-purple-500/40 text-purple-400 font-bold"
+                : "text-slate-400 border-transparent"
+            }`}
+          >
+            ✨ FEATURES
+          </button>
 
         </div>
       )}

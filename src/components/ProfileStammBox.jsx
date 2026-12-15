@@ -17,6 +17,7 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
   const [profile, setProfile] = useState(null);
 
   const [formData, setFormData] = useState({});
+  const [saveError, setSaveError] = useState('');
   const [avatarImages, setAvatarImages] = useState([]);
   const [selectedAvatarId, setSelectedAvatarId] = useState('');
   const [isLoadingAvatarImages, setIsLoadingAvatarImages] = useState(false);
@@ -170,6 +171,7 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
   // 2. SAVE PIPELINE: Brennt Daten & Augen-Zustände sicher in die DB
   const handleSave = async (e) => {
     e.preventDefault();
+      setSaveError('');
       try {
         const profileId = String(
       currentProfileId ||
@@ -193,7 +195,6 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
         delete profilePatch.avatar_media_id;
         delete profilePatch.avatarMediaId;
         delete profilePatch.avatarMediaUrl;
-        delete profilePatch.is_demo;
 
         const geo =
           await geocodeAddress(
@@ -204,10 +205,13 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
           profilePatch.lng = geo.lng;
         }
 
-        await saveProfile({
+        const result = await saveProfile({
           profileId,
           profile: profilePatch
         });
+        if (result.success !== true) {
+          throw new Error(result.error || 'Stammdaten konnten nicht gespeichert werden.');
+        }
 
         setProfile({
           ...profile,
@@ -223,6 +227,7 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
           "Fehler beim Brennen der Stammdaten:",
           e
         );
+        setSaveError(e.message || 'Stammdaten konnten nicht gespeichert werden.');
       }
   };
 
@@ -449,6 +454,8 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
                 type="button"
                 onClick={() => setFormData(prev => ({ ...prev, is_demo: !prev.is_demo }))}
                 title={formData.is_demo ? 'DEMO' : 'LIVE'}
+                aria-label={`Profil auf ${formData.is_demo ? 'Live' : 'Demo'} umstellen`}
+                aria-pressed={formData.is_demo}
                 className={`profile-stamm-mode ${formData.is_demo ? 'is-demo' : 'is-live'}`}
               >
                 <span />
@@ -680,9 +687,15 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
             <textarea id="profile-description" name="description" value={description || ''} onChange={handleChange} rows={6} className="profile-stamm-input min-h-36 resize-y" placeholder="Beschreibe dein Profil für das GIGSDA-Netzwerk..." />
           </section>
 
+          {saveError && <p role="alert" className="text-sm text-rose-300">{saveError}</p>}
+
           {/* CONTROL STRIP */}
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-900">
-            <button type="button" data-profile-action="cancel" onClick={() => setIsEditing(false)} className="px-4 py-2 rounded-xl border border-slate-800 text-slate-400 hover:text-white uppercase text-[10px] font-black cursor-pointer">
+            <button type="button" data-profile-action="cancel" onClick={() => {
+              setFormData(prev => ({ ...prev, is_demo: profile.is_demo === true }));
+              setSaveError('');
+              setIsEditing(false);
+            }} className="px-4 py-2 rounded-xl border border-slate-800 text-slate-400 hover:text-white uppercase text-[10px] font-black cursor-pointer">
               Abbrechen
             </button>
             <button type="submit" data-profile-action="save" className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-purple-600 text-white hover:bg-purple-500 uppercase text-[10px] font-black tracking-wider cursor-pointer shadow-[0_0_15px_rgba(147,51,234,0.3)]"><Save size={12} /> Speichern</button>

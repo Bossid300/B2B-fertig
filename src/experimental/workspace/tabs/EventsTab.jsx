@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Plus, ChevronDown, GripVertical } from 'lucide-react';
+import { hasReservationCapacity } from '../../../utils/reservationCapacity.js';
+import { categorizeEvents } from './eventCategories.js';
 
 export default function EventsTab({
   events = [],
   loading,
   loadError,
   onEventSelect,
-  onCreateEvent
+  onCreateEvent,
+  activeEvent
 }) {
   const [search, setSearch] = useState('');
   const [expandedCategories, setExpandedCategories] = useState({
@@ -15,35 +18,7 @@ export default function EventsTab({
     'Archiv': false
   });
 
-  // Kategorisiere Events nach Status
-  const categorizedEvents = useMemo(() => {
-    const now = new Date();
-    
-    const categories = {
-      'In Planung': [],
-      'Bevorstehend': [],
-      'Archiv': []
-    };
-
-    events.forEach(event => {
-      const eventDate = event.date ? new Date(event.date) : null;
-      
-      // "In Planung" - Keine Daten oder Datum in der Zukunft, aber mehr als 7 Tage weg
-      if (!eventDate || eventDate.getTime() - now.getTime() > 7 * 24 * 60 * 60 * 1000) {
-        categories['In Planung'].push(event);
-      }
-      // "Bevorstehend" - Datum zwischen heute und 7 Tage in der Zukunft
-      else if (eventDate.getTime() >= now.getTime() && eventDate.getTime() - now.getTime() <= 7 * 24 * 60 * 60 * 1000) {
-        categories['Bevorstehend'].push(event);
-      }
-      // "Archiv" - Datum liegt in der Vergangenheit
-      else if (eventDate && eventDate.getTime() < now.getTime()) {
-        categories['Archiv'].push(event);
-      }
-    });
-
-    return categories;
-  }, [events]);
+  const categorizedEvents = useMemo(() => categorizeEvents(events), [events]);
 
   // Filtere Events basierend auf Suchbegriff
   const filteredEvents = useMemo(() => {
@@ -115,11 +90,16 @@ export default function EventsTab({
               </button>
               {isExpanded && (
                 <div className="workspace-event-cards">
-                  {categoryEvents.map((event) => (
-                    <button
+                  {categoryEvents.map((event) => {
+                    const isVoting = event.type === 'voting' || event.event_type === 'voting';
+                    const hasTickets = !isVoting && hasReservationCapacity(event.promotionData?.ticketCapacity);
+                    const isActive = activeEvent?.id != null && [event.id, event.eventId, event._id]
+                      .some((id) => id != null && String(id) === String(activeEvent.id));
+                    return <button
                       type="button"
                       key={event.id || event._id}
-                      className="workspace-event-card"
+                      className={`workspace-event-card${isActive ? ' is-active' : ''}`}
+                      aria-pressed={isActive}
                       onClick={() => onEventSelect?.(event)}
                       draggable
                       onDragStart={(dragEvent) => {
@@ -138,8 +118,18 @@ export default function EventsTab({
                       <div className="workspace-event-card__location">
                         {event.location || event.city || 'Kein Ort'}
                       </div>
-                    </button>
-                  ))}
+                      {(isVoting || hasTickets) && (
+                        <div className="workspace-event-card__modules">
+                          {isVoting && (
+                            <span className="workspace-event-card__module workspace-event-card__module--voting" aria-label="Voting vorhanden" title="Voting vorhanden">V</span>
+                          )}
+                          {hasTickets && (
+                            <span className="workspace-event-card__module" aria-label="Ticketreservierung eingerichtet" title="Ticketreservierung eingerichtet">T</span>
+                          )}
+                        </div>
+                      )}
+                    </button>;
+                  })}
                 </div>
               )}
             </div>

@@ -4,7 +4,8 @@ export default function EventInfoBlock({
     event,
     crew = [],
     profiles = [],
-    requests = []
+    requests = [],
+    children
 }) {
   if (!event) {
     return null;
@@ -60,22 +61,29 @@ export default function EventInfoBlock({
 
   return (
     <div className="workspace-event-info-block">
-      {/* Linke Spalte: Event-ID und Titel */}
-      <div className="event-info__left">
-        {eventId && (
-          <div className="event-info__id">
-            <span className="event-info__id-label">Event-ID</span>
-            <strong className="event-info__id-value">{eventId}</strong>
+      <div className="event-info__identity">
+        {eventDate && (
+          <div className="event-info__kpi-card event-info__date">
+            <span className="event-info__kpi-label">Datum</span>
+            <strong className="event-info__kpi-value">{eventDate}</strong>
           </div>
         )}
-        {organizer && (
-          <div className="event-info__line">
-            <strong>Veranstalter:</strong> {organizer}
-          </div>
-        )}        
-        <h2 className="event-info__title">
-          {event.title || event.name || 'Event'}
-        </h2>
+        <div className="event-info__left">
+          {eventId && (
+            <div className="event-info__id">
+              <span className="event-info__id-label">Event-ID</span>
+              <strong className="event-info__id-value">{eventId}</strong>
+            </div>
+          )}
+          {organizer && (
+            <div className="event-info__line">
+              <strong>Veranstalter:</strong> {organizer}
+            </div>
+          )}
+          <h2 className="event-info__title">
+            {event.title || event.name || 'Event'}
+          </h2>
+        </div>
       </div>
 
       {/* Mittlere Spalte: Veranstalter, Lokation, Adresse */}
@@ -96,26 +104,31 @@ export default function EventInfoBlock({
 */}
       </div>
 
-      {/* Rechte Spalte: KPI Bereich mit Datum */}
+      {/* Rechte Spalte: KPI Bereich */}
       <div className="event-info__kpis">
-        {eventDate && (
-          <div className="event-info__kpi-card">
-            <span className="event-info__kpi-label">Datum</span>
-            <strong className="event-info__kpi-value">{eventDate}</strong>
+        <section className="event-info__kpi-group" aria-label="Crew">
+          <span className="event-info__kpi-group-title">Crew</span>
+          <div className="event-info__kpi-group-cards">
+            <div className="event-info__kpi-card">
+              <span className="event-info__kpi-label">Crew</span>
+              <strong className="event-info__kpi-value">{kpis.crewCount}</strong>
+            </div>
+            <div className="event-info__kpi-card">
+              <span className="event-info__kpi-label">Anfragen</span>
+              <strong className="event-info__kpi-value">{kpis.requestsCount}</strong>
+            </div>
+            <div className="event-info__kpi-card">
+              <span className="event-info__kpi-label">Zusagen</span>
+              <strong className="event-info__kpi-value">{kpis.confirmedCount}</strong>
+            </div>
           </div>
+        </section>
+        {children && (
+          <section className="event-info__kpi-group" aria-label="Tickets">
+            <span className="event-info__kpi-group-title">Tickets</span>
+            <div className="event-info__kpi-group-cards">{children}</div>
+          </section>
         )}
-        <div className="event-info__kpi-card">
-          <span className="event-info__kpi-label">Crew</span>
-          <strong className="event-info__kpi-value">{kpis.crewCount}</strong>
-        </div>
-        <div className="event-info__kpi-card">
-          <span className="event-info__kpi-label">Anfragen</span>
-          <strong className="event-info__kpi-value">{kpis.requestsCount}</strong>
-        </div>
-        <div className="event-info__kpi-card">
-          <span className="event-info__kpi-label">Zusagen</span>
-          <strong className="event-info__kpi-value">{kpis.confirmedCount}</strong>
-        </div>
       </div>
     </div>
   );

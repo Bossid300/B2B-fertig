@@ -174,6 +174,7 @@ export default function LandingEventPromo() {
     {selectedEvent && (
       <EventPromotionView
         event={selectedEvent}
+        allowReservations
         onClose={() => setSelectedEvent(null)}
       />
     )}
