@@ -1,0 +1,10 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-landing-reveal] {
+    transition: opacity 650ms ease-out, transform 650ms ease-out;
+  }
+
+  [data-landing-reveal].landing-reveal-pending:not(:focus-within) {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}

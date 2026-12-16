@@ -47,7 +47,7 @@ export default function LandingVideoPanel() {
           onClick={() => setMuted((previous) => !previous)}
           aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
           aria-pressed={!muted}
-          className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-black/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-mono uppercase hover:bg-cyan-500/10"
+          className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-black/40 border border-cyan-500/30 text-cyan-400 text-[12px] font-mono uppercase hover:bg-cyan-500/10"
         >
           {muted ? '🔇 Ton' : '🔊 Ton'}
         </button>

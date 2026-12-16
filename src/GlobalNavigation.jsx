@@ -342,7 +342,7 @@ useEffect(() => {
 
 
   
-  // ✅ Exit-Button: Entfernt alle relevanten LocalStorage-Einträge und lädt die Seite neu
+  // ✅ Exit-Button: Entfernt alle relevanten LocalStorage-Einträge und öffnet die Startseite
   const handleLogoutClick = (e) => {
     e.stopPropagation();
 
@@ -353,10 +353,10 @@ useEffect(() => {
     localStorage.removeItem('gigsda_session');
     localStorage.removeItem('gigsda_profile_id');
 
-    // 🔥 DAS IST DER FIX:
     localStorage.setItem('gigsda_current_view', 'landing');
 
-    window.location.reload();
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    window.location.replace('/');
   };
 
 

@@ -1,5 +1,13 @@
 # React + Vite
 
+## Location-Quick-Check
+
+Der Button „Location jetzt anbieten“ öffnet ein Formular ohne Registrierung.
+`api/locationInterest.php` muss zusammen mit dem Frontend bereitgestellt werden;
+der PHP-Mailversand muss eingerichtet sein. Anfragen werden an
+`support@gigsda.com` gesendet. Eine Erfolgsmeldung erscheint nur, wenn PHP die
+Nachricht an den Mailversand übergeben konnte; dies garantiert keine Zustellung.
+
 ## Event-Reservierungen
 
 Vor der Bereitstellung `api/migrations/007_create_event_reservations.sql` und
