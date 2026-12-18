@@ -3,6 +3,7 @@ import { Search, MapPin, Ticket, Shield, Sliders, Calendar, ArrowRight, CheckCir
 import GuestPass from './GuestPass';
 import Roadmap from "./pages/info/Roadmap";
 import LandingEventPromo from "./components/LandingEventPromo";
+import LandingNetworkShowcase from "./components/LandingNetworkShowcase";
 import LandingVideoPanel from "./components/LandingVideoPanel";
 import LocationInterestModal from "./components/LocationInterestModal";
 import ShareButton from "./components/ShareButton";
@@ -228,6 +229,7 @@ export default function LandingPage({ onEnterCenter, onLandingSearch, onCreateAc
 
       {/* LIVE EVENT PROMOTION */}
       <LandingEventPromo />
+      <LandingNetworkShowcase />
 
 
 

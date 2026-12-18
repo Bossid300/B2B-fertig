@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500">
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#17122d"/><stop offset="1" stop-color="#282052"/></linearGradient><linearGradient id="accent"><stop stop-color="#a78bfa"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs>
+  <rect width="1200" height="500" fill="url(#bg)"/><circle cx="1000" cy="110" r="220" fill="#8b5cf6" opacity=".14"/><circle cx="1050" cy="430" r="190" fill="#38bdf8" opacity=".13"/><path d="M0 400 320 205l210 135 260-195 410 255v100H0z" fill="url(#accent)" opacity=".16"/>
+  <text x="84" y="185" fill="#c4b5fd" font-family="Arial,sans-serif" font-size="24" letter-spacing="8">GIGSDA • PROFILBILD</text><text x="80" y="295" fill="#fff" font-family="Arial,sans-serif" font-size="76" font-weight="700">TECHNIK</text><text x="84" y="350" fill="#cbd5e1" font-family="Arial,sans-serif" font-size="24" letter-spacing="4">AUDIO • LICHT • BÜHNE</text>
+</svg>

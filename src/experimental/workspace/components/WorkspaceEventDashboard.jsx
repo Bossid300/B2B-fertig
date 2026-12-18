@@ -221,7 +221,7 @@ export default function WorkspaceEventDashboard({
                   return (
                     <section
                       key={status}
-                      className={`workspace-dashboard__column${dropColumn === status ? ' is-drop-target' : ''}`}
+                      className={`workspace-dashboard__column workspace-dashboard__column--${status}${dropColumn === status ? ' is-drop-target' : ''}`}
                       aria-label={label}
                       onDragOver={(dragEvent) => {
                         if (!Array.from(dragEvent.dataTransfer.types).includes('application/x-gigsda-personal-task')) return;

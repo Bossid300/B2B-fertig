@@ -184,6 +184,20 @@ export default function Footer({ setView }) {
                 Roadmap
               </button>
             </li>
+            <li>
+              <a
+                href="https://www.facebook.com/profile.php?id=61596253176824"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 hover:text-cyan-400 transition-colors"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#1877f2]">
+                  <circle cx="12" cy="12" r="12" fill="currentColor" />
+                  <path fill="#fff" d="M13.5 21v-8h2.7l.4-3h-3.1V8.2c0-.9.3-1.5 1.6-1.5h1.7V4.1c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V10H8v3h2.4v8h3.1z" />
+                </svg>
+                Facebook
+              </a>
+            </li>
             <li className="text-[11px] font-mono text-slate-700 pt-2">© 2026 GIGSDA </li>
           </ul>
         </div>

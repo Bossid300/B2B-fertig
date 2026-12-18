@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { geocodeAddress } from './services/geoService';
 import { createEventId } from './services/eventId';
+import { getProfileById } from './services/apiService';
 
 const CATEGORIES = [
   { id: 'Clubshows', label: 'Clubshow', icon: '🎛️' },
@@ -36,6 +37,41 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
   const [time, setTime] = useState(event?.time || '20:00');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const editedVenueFields = useRef(new Set());
+
+  useEffect(() => {
+    if (event) return;
+    const profileId = localStorage.getItem('gigsda_profile_id');
+    if (!profileId) return;
+
+    let cancelled = false;
+    const loadProfile = async () => {
+      try {
+        const result = await getProfileById(profileId);
+        if (!result.success || !result.profile || String(result.profile.id) !== String(profileId)) {
+          throw new Error(result.error || 'Profil nicht gefunden.');
+        }
+        const profileData = result.profile.profile_json
+          ? typeof result.profile.profile_json === 'string'
+            ? JSON.parse(result.profile.profile_json)
+            : result.profile.profile_json
+          : {};
+        const profile = { ...result.profile, ...profileData };
+        if (cancelled) return;
+
+        if (!editedVenueFields.current.has('venueName')) setVenueName(profile.project_name || profile.display_name || profile.name || '');
+        if (!editedVenueFields.current.has('street')) setStreet(profile.street || '');
+        if (!editedVenueFields.current.has('zip')) setZip(profile.plz || '');
+        if (!editedVenueFields.current.has('city')) setCity(profile.city || profile.location || '');
+      } catch (error) {
+        console.error('Eventformular: Profildaten konnten nicht geladen werden.', error);
+        if (!cancelled) setProfileError('Die Profildaten konnten nicht geladen werden. Bitte gib Location und Adresse selbst ein.');
+      }
+    };
+    loadProfile();
+    return () => { cancelled = true; };
+  }, [event]);
 
   // Wandelt YYYY-MM-DD in DD.MM.YYYY um
   const formatDateDe = (isoDate) => {
@@ -205,6 +241,13 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
             </h3>
           </div>
 
+          {!event && (
+            <p className="text-xs text-slate-400">
+              Location und Adresse werden aus deinem Profil übernommen und können für dieses Event geändert werden.
+            </p>
+          )}
+          {profileError && <p role="alert" className="text-sm text-amber-400">{profileError}</p>}
+
           <div>
             <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
               Name der Location <span className="text-purple-400">*</span>
@@ -213,7 +256,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
               type="text"
               placeholder="z.B. Burgkeller Bar"
               value={venueName}
-              onChange={(e) => setVenueName(e.target.value)}
+              onChange={(e) => { editedVenueFields.current.add('venueName'); setVenueName(e.target.value); }}
               required
               className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
             />
@@ -228,7 +271,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 type="text"
                 placeholder="z.B. Stadtplatz 61"
                 value={street}
-                onChange={(e) => setStreet(e.target.value)}
+                onChange={(e) => { editedVenueFields.current.add('street'); setStreet(e.target.value); }}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
               />
             </div>
@@ -241,7 +284,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 type="text"
                 placeholder="84489"
                 value={zip}
-                onChange={(e) => setZip(e.target.value)}
+                onChange={(e) => { editedVenueFields.current.add('zip'); setZip(e.target.value); }}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-3 text-sm font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
               />
             </div>
@@ -254,7 +297,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 type="text"
                 placeholder="Burghausen"
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
+                onChange={(e) => { editedVenueFields.current.add('city'); setCity(e.target.value); }}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
               />
             </div>

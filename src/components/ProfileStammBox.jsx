@@ -17,6 +17,7 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
   const [profile, setProfile] = useState(null);
 
   const [formData, setFormData] = useState({});
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState('');
   const [saveError, setSaveError] = useState('');
   const [avatarImages, setAvatarImages] = useState([]);
   const [selectedAvatarId, setSelectedAvatarId] = useState('');
@@ -249,6 +250,13 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
   const displayName =
     `${(show_vorname || canEdit) ? vorname || '' : ''} ${(show_nachname || canEdit) ? nachname || '' : ''}`.trim() ||
     'User';
+  const avatarSrc = avatarMediaUrl || (typeof avatarUrl === 'string' ? avatarUrl.trim() : '');
+  const showAvatarImage = Boolean(avatarSrc && avatarSrc !== 'https://unsplash.com' && failedAvatarUrl !== avatarSrc);
+  const nameParts = displayName.trim().split(/\s+/).filter(Boolean);
+  const avatarInitials = (nameParts.length > 1
+    ? nameParts.slice(0, 2).map(part => part[0]).join('')
+    : (nameParts[0] || 'U').slice(0, 2)
+  ).toUpperCase();
 
 
 
@@ -345,11 +353,25 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
             <div className="h-26 w-26 shrink-0 rounded-full bg-gradient-to-br from-cyan-400 to-violet-500 p-[2px]">
               <div className="h-full w-full overflow-hidden rounded-full bg-slate-950">
                 {canShowField(show_avatarUrl) && (
-                  <img
-                    src={avatarMediaUrl || ((typeof avatarUrl === 'string' && avatarUrl.trim() !== "") ? avatarUrl : "https://unsplash.com")}
-                    alt="Profil Avatar"
-                    className="w-full h-full object-cover"
-                  />
+                  showAvatarImage ? (
+                    <img
+                      src={avatarSrc}
+                      alt=""
+                      onError={(event) => {
+                        event.currentTarget.onerror = null;
+                        setFailedAvatarUrl(avatarSrc);
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      role="img"
+                      aria-label={`Profil-Initialen ${avatarInitials}`}
+                      className="flex h-full w-full items-center justify-center bg-gradient-to-br from-cyan-500/25 to-violet-500/25 text-2xl font-black tracking-wider text-cyan-100"
+                    >
+                      {avatarInitials}
+                    </div>
+                  )
                 )}
               </div>
             </div>

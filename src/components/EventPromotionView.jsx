@@ -437,12 +437,12 @@ export default function EventPromotionView({
             </div>
 
             {/* Rechtes Hero-Visual */}
-            <div className="lg:col-span-8 relative min-h-[380px] bg-zinc-900 flex flex-col justify-end">
+            <div className="lg:col-span-8 relative grid min-w-0 min-h-[380px] grid-cols-[minmax(0,1fr)] bg-zinc-900">
               {image ? (
                 <img
                   src={image}
                   alt={title}
-                  className="absolute inset-0 w-full h-full object-cover object-center"
+                  className="col-start-1 row-start-1 w-full h-auto self-start"
                 />
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center text-zinc-600 uppercase tracking-widest text-sm">
@@ -451,7 +451,7 @@ export default function EventPromotionView({
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-transparent" />
 
-              <div className="relative z-10 p-8 sm:p-12">
+              <div className="relative z-10 col-start-1 row-start-1 self-end p-8 sm:p-12">
                 <p className="text-amber-400 text-xs uppercase tracking-[0.35em] font-semibold mb-2">
                   {category ? `#${category}` : 'GIGSDA Featured Event'}
                 </p>

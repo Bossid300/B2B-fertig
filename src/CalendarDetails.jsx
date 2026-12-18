@@ -59,9 +59,6 @@ export default function CalendarDetails({
   setPortfolioProfileId,
 }) {
   const isTodaySelected = selectedDate && today && sameDay(selectedDate, today);
-  const guestVotings = isGuest
-    ? selectedDayEvents.filter((event) => (event.event_type || event.type) === 'voting')
-    : [];
   const handleViewVoting = (event) => {
     const votingId = event.id || event.eventId || event._id;
     if (!votingId) {
@@ -85,18 +82,33 @@ export default function CalendarDetails({
       ref={detailPanelRef}
       className="bg-[#080d17] border border-slate-800/80 rounded-2xl overflow-hidden shadow-2xl h-fit xl:sticky xl:top-4"
     >
-      {isGuest && guestVotings.length > 0 ? (
+      {isGuest && selectedDayEvents.length > 0 ? (
         <div className="space-y-3 p-4">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400">
-            Votings · {selectedDateLabel}
+          <div className="text-[11px] font-mono uppercase tracking-wider text-cyan-400">
+            Events &amp; Votings · {selectedDateLabel}
           </div>
-          {guestVotings.map((event, index) => (
-            <VotingCard
-              key={`${event.id || 'voting'}-${index}`}
-              event={getCardEvent(event)}
-              onViewVoting={() => handleViewVoting(event)}
-            />
+          {selectedDayEvents.map((event, index) => (
+            (event.event_type || event.type) === 'voting' ? (
+              <VotingCard
+                key={`${event.id || 'voting'}-${index}`}
+                event={getCardEvent(event)}
+                onViewVoting={() => handleViewVoting(event)}
+              />
+            ) : (
+              <EventCard
+                key={`${event.id || 'event'}-${index}`}
+                event={getCardEvent(event)}
+                onViewEvent={handleViewEvent}
+              />
+            )
           ))}
+          {selectedDayFreeSpots.length > 0 && (
+            <p className="text-xs text-slate-400">Melde dich an, um Free Spots zu sehen.</p>
+          )}
+        </div>
+      ) : isGuest && activeFilter !== 'private' && selectedDayFreeSpots.length === 0 ? (
+        <div className="min-h-[260px] flex items-center justify-center p-6 text-center text-xs text-slate-400">
+          Für diesen Tag sind aktuell keine Events oder Votings geladen.
         </div>
       ) : isGuest ? (
         <div className="min-h-[340px] flex flex-col items-center justify-center text-center p-6">
@@ -109,7 +121,7 @@ export default function CalendarDetails({
           </h3>
 
           <p className="text-xs text-slate-400 mt-2 max-w-[270px] leading-relaxed">
-            Votings sind öffentlich sichtbar. Melde dich an, um Details zu Events und Free Spots zu sehen.
+            Melde dich an, um Details zu Free Spots und privaten Einträgen zu sehen.
           </p>
 
           <button

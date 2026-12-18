@@ -1,0 +1,122 @@
+.landing-network {
+  max-width: 72rem;
+  margin: 4rem auto 0;
+  padding: 0 1rem;
+}
+
+.landing-network__heading {
+  margin-bottom: 1.5rem;
+}
+
+.landing-network__heading h2 {
+  color: #67e8f9;
+  font-family: monospace;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.landing-network__heading p {
+  margin-top: 0.75rem;
+  color: #cbd5e1;
+}
+
+.landing-network__viewport {
+  overflow: hidden;
+}
+
+.landing-network__track,
+.landing-network__group,
+.landing-network__set {
+  display: flex;
+  width: max-content;
+}
+
+.landing-network__track {
+  animation: landing-network-scroll linear infinite;
+}
+
+.landing-network__viewport:hover .landing-network__track,
+.landing-network__viewport:focus-within .landing-network__track {
+  animation-play-state: paused;
+}
+
+.landing-network__card {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 208px;
+  flex-direction: column;
+  align-items: center;
+  width: 208px;
+  height: 190px;
+  margin-right: 16px;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  border-radius: 16px;
+  background: #020617;
+  color: #fff;
+  text-align: center;
+}
+
+.landing-network__card--link:hover,
+.landing-network__card--link:focus-visible {
+  border-color: #22d3ee;
+}
+
+.landing-network__card--link:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: -3px;
+}
+
+.landing-network__logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 105px;
+  flex-shrink: 0;
+}
+
+.landing-network__logo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.landing-network__name {
+  max-width: 100%;
+  margin-top: 10px;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landing-network__category {
+  color: #94a3b8;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+@keyframes landing-network-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-network__viewport {
+    overflow-x: auto;
+  }
+
+  .landing-network__track {
+    animation: none;
+  }
+
+  .landing-network__group[aria-hidden="true"],
+  .landing-network__set[aria-hidden="true"] {
+    display: none;
+  }
+}

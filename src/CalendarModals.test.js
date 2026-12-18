@@ -11,6 +11,7 @@ let EventCard;
 let VotingCard;
 let VotingCandidateCard;
 let CalendarDetails;
+let CalendarGrid;
 let PortfolioActionBar;
 let CreateFreeSpotForm;
 let CalendarFilters;
@@ -24,6 +25,7 @@ before(async () => {
   ({ default: VotingCard } = await server.ssrLoadModule('/src/components/cards/VotingCard.jsx'));
   ({ default: VotingCandidateCard } = await server.ssrLoadModule('/src/components/voting/VotingCandidateCard.tsx'));
   ({ default: CalendarDetails } = await server.ssrLoadModule('/src/CalendarDetails.jsx'));
+  ({ default: CalendarGrid } = await server.ssrLoadModule('/src/CalendarGrid.jsx'));
   ({ CalendarFilters } = await server.ssrLoadModule('/src/CalendarHeader.jsx'));
   ({ default: PortfolioActionBar } = await server.ssrLoadModule('/src/components/portfolio/shared/PortfolioActionBar.jsx'));
   ({ default: CreateFreeSpotForm } = await server.ssrLoadModule('/src/components/CreateFreeSpotForm.jsx'));
@@ -111,17 +113,19 @@ test('calendar uses VotingCard for votings and preserves their detail action', (
   strictEqual(selectedEvent.id, 'event-1');
 });
 
-test('guests can open voting cards but cannot open other calendar entries', () => {
+test('guests can open event and voting cards but not free spots', () => {
   const voting = {
     id: 'voting-1', event_type: 'voting', title: 'Voting',
     promotionData: { title: 'Voting-Promotion' },
   };
-  const event = { id: 'event-1', event_type: 'concert', title: 'Privates Konzert' };
+  const event = { id: 'event-1', event_type: 'concert', title: 'Konzert' };
   let selectedVotingId;
+  let selectedEvent;
   const tree = CalendarDetails({
     isGuest: true, activeFilter: 'all', selectedDayEvents: [voting, event],
     selectedDayFreeSpots: [{ id: 'spot-1', title: 'Free Spot' }],
-    setSelectedEvent: () => {}, setSelectedVotingId: (value) => { selectedVotingId = value; },
+    setSelectedEvent: (value) => { selectedEvent = value; },
+    setSelectedVotingId: (value) => { selectedVotingId = value; },
   });
   const cards = findElements(tree, VotingCard);
   strictEqual(cards.length, 1);
@@ -129,16 +133,20 @@ test('guests can open voting cards but cannot open other calendar entries', () =
   strictEqual(cards[0].props.onViewEvent, undefined);
   cards[0].props.onViewVoting();
   strictEqual(selectedVotingId, 'voting-1');
-  strictEqual(findElements(tree, EventCard).length, 0);
+  const [eventCard] = findElements(tree, EventCard);
+  strictEqual(eventCard.props.event.title, 'Konzert');
+  eventCard.props.onViewEvent(eventCard.props.event);
+  strictEqual(selectedEvent.id, 'event-1');
+  strictEqual(selectedVotingId, null);
   strictEqual(findElements(tree, FreeSpotCard).length, 0);
   const markup = renderToStaticMarkup(cards[0]);
   doesNotMatch(markup, />Event<\/button>/);
 });
 
-test('calendar keeps other details behind login when guests have no voting cards', () => {
+test('calendar keeps free spot details behind login for guests', () => {
   const tree = CalendarDetails({
     isGuest: true, activeFilter: 'all',
-    selectedDayEvents: [{ id: 'event-1', event_type: 'concert', title: 'Konzert' }],
+    selectedDayEvents: [],
     selectedDayFreeSpots: [{ id: 'spot-1', title: 'Free Spot' }],
   });
   const markup = renderToStaticMarkup(tree);
@@ -146,6 +154,22 @@ test('calendar keeps other details behind login when guests have no voting cards
   doesNotMatch(markup, /Konzert|Free Spot<\/h3>/);
   strictEqual(findElements(tree, EventCard).length, 0);
   strictEqual(findElements(tree, FreeSpotCard).length, 0);
+});
+
+test('guest calendar grid shows event titles within the selected 50 km radius', () => {
+  const date = new Date(2026, 11, 17);
+  const markup = renderToStaticMarkup(React.createElement(CalendarGrid, {
+    currentMonth: date, calendarDays: [{ date, currentMonth: true }],
+    selectedDate: date, today: date, privateEntries: [], privateEvents: [],
+    privateFreeSpots: [], activeFilter: 'all',
+    events: [
+      { id: 'near', event_date: '2026-12-17', title: 'Konzert', lat: 48.4, lng: 13 },
+      { id: 'far', event_date: '2026-12-17', title: 'Fernkonzert', lat: 48.5, lng: 13 },
+    ],
+    freeSpots: [], baseCoordinates: { lat: 48, lng: 13 }, searchRadius: 50, isGuest: true,
+  }));
+  match(markup, /Konzert/);
+  doesNotMatch(markup, /Fernkonzert/);
 });
 
 test('calendar keeps the voting overview available during workspace migration', () => {
@@ -160,6 +184,19 @@ test('calendar keeps the voting overview available during workspace migration', 
   );
   overviewButton.props.onClick();
   strictEqual(opened, true);
+});
+
+test('calendar hides the voting overview from guests but keeps the events filter', () => {
+  const tree = CalendarFilters({
+    isGuest: true, activeFilter: 'all', baseLocation: '', searchRadius: 500,
+  });
+  const buttons = findElements(tree, 'button');
+  strictEqual(buttons.some((button) =>
+    React.Children.toArray(button.props.children).includes('Voting-Übersicht')
+  ), false);
+  strictEqual(buttons.some((button) =>
+    React.Children.toArray(button.props.children).includes('Events')
+  ), true);
 });
 
 test('VotingCard shows phase-specific details and separate actions', () => {

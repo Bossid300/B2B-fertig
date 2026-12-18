@@ -721,6 +721,21 @@
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
+.workspace-dashboard__column--open {
+  border-color: rgba(148, 163, 184, 0.22);
+  background: rgba(51, 65, 85, 0.2);
+}
+
+.workspace-dashboard__column--in_progress {
+  border-color: rgba(251, 191, 36, 0.22);
+  background: rgba(120, 83, 20, 0.16);
+}
+
+.workspace-dashboard__column--done {
+  border-color: rgba(52, 211, 153, 0.22);
+  background: rgba(6, 95, 70, 0.16);
+}
+
 .workspace-dashboard__column.is-drop-target {
   border-color: rgba(34, 211, 238, 0.72);
   background: rgba(8, 145, 178, 0.14);
@@ -741,6 +756,14 @@
   color: #8290a4;
   font-size: 11px;
   font-weight: 500;
+}
+
+.workspace-dashboard__column--in_progress h4 {
+  color: #e6ca8e;
+}
+
+.workspace-dashboard__column--done h4 {
+  color: #a7d8c4;
 }
 
 .workspace-dashboard__column-cards {

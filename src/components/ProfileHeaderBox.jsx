@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, X, Shield, Music, Landmark, Briefcase, MessageSquare, Eye, EyeOff } from 'lucide-react';
+import { X, Shield, Music, Landmark, Briefcase, MessageSquare, Eye, EyeOff, Image } from 'lucide-react';
 import { eventService } from '../services/eventService';
 import { saveProfile, getProfilesDb, saveCrewRequest } from '../services/apiService';
 import { subscriptionService } from '../../moduls/subscriptions/subscriptionService';
@@ -8,6 +8,7 @@ import { getMediaAssets, getMediaPreviewUrl, uploadMediaFile } from '../services
 import PortfolioRouter from './portfolio/PortfolioRouter';
 import SheetRouter from './sheets/SheetRouter';
 import { getRoleSheet } from './sheets/roleSheetMap';
+import { getRolePlaceholder } from '../utils/profilePlaceholders';
 
 const TICKER_VISIBILITY_FIELDS = [
   'slide1_image', 'slide1_line1', 'slide1_line2',
@@ -15,6 +16,27 @@ const TICKER_VISIBILITY_FIELDS = [
   'slide3_image', 'slide3_line1', 'slide3_line2',
   'slide4_image', 'slide4_line1', 'slide4_line2'
 ];
+const FALLBACK_LOGO_URL = '/logos/gigsda-logo-1.svg';
+
+const isValidImageSource = (value) => {
+  if (typeof value !== 'string') return false;
+  const source = value.trim();
+  if (!source) return false;
+  if (source.startsWith('/') || source.startsWith('blob:') || source.startsWith('data:image/')) {
+    return true;
+  }
+
+  try {
+    const url = new URL(source);
+    const isHttpImageUrl = url.protocol === 'http:' || url.protocol === 'https:';
+    const isUnsplashHomePage =
+      (url.hostname === 'unsplash.com' || url.hostname === 'www.unsplash.com') &&
+      url.pathname === '/';
+    return isHttpImageUrl && !isUnsplashHomePage;
+  } catch {
+    return false;
+  }
+};
 
 export default function ProfileHeaderBox({
   currentProfileId, 
@@ -26,6 +48,7 @@ export default function ProfileHeaderBox({
 }) {
   
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [fallbackLogoSource, setFallbackLogoSource] = useState('');
   const [activeProfileModal, setActiveProfileModal] = useState(null);
   const [isRequestMaskOpen, setIsRequestMaskOpen] = useState(false);
   const [isSliderMaskOpen, setIsSliderMaskOpen] = useState(false);
@@ -33,10 +56,6 @@ export default function ProfileHeaderBox({
   const [profileData, setProfileData] = useState(null);
 
   const [isSliderEditorOpen, setIsSliderEditorOpen] = useState(false);
-
-  const [isSliderPickerOpen, setIsSliderPickerOpen] = useState(false);
-  const [isLoadingSliderAssets, setIsLoadingSliderAssets] = useState(false);
-  const [sliderPickerError, setSliderPickerError] = useState('');
 
   const [isSliderChooserOpen, setIsSliderChooserOpen] = useState(false);
   const [sliderAssets, setSliderAssets] = useState([]);
@@ -54,7 +73,7 @@ export default function ProfileHeaderBox({
           a => a.media_type === 'image'
         )
       );
-      setIsSliderPickerOpen(true);
+      setIsSliderChooserOpen(true);
     } catch (err) {
       console.error('SLIDER PICKER ERROR', err);
     }
@@ -552,7 +571,7 @@ const submitB2BRequest = async (project) => {
   };
 
   const badge = getRoleBadge(activeFields.role || activeFields.user_type);
-  
+  const rolePlaceholder = getRolePlaceholder(activeFields.role || activeFields.user_type || 'Künstler');
   const slides = [1, 2, 3, 4].map((slideNumber, index) => {
     const defaults = [
       ['WILLKOMMEN AUF MEINEM PROFIL', 'GIGSDA LIVE PROTOCOL 2026'],
@@ -560,10 +579,15 @@ const submitB2BRequest = async (project) => {
       ['BOOKING & ANFRAGEN', 'JETZT TERMIN SICHERN'],
       ['NEXT GIGS', 'CHECK DEN EVENT RADAR']
     ][index];
+    const rawImageUrl = activeFields[`show_slide${slideNumber}_image`] === false
+      ? ''
+      : activeFields[`slide${slideNumber}_media_url`] || activeFields[`slide${slideNumber}_url`];
+    const imageUrl = typeof rawImageUrl === 'string' ? rawImageUrl.trim() : '';
+    const isValidImageUrl = isValidImageSource(imageUrl);
+
     return {
-      url: activeFields[`show_slide${slideNumber}_image`] === false
-        ? ''
-        : activeFields[`slide${slideNumber}_media_url`] || activeFields[`slide${slideNumber}_url`] || 'https://unsplash.com',
+      url: isValidImageUrl ? imageUrl : rolePlaceholder,
+      isPlaceholder: !isValidImageUrl,
       l1: activeFields[`show_slide${slideNumber}_line1`] === false
         ? ''
         : activeFields[`slide${slideNumber}_line1`] || defaults[0],
@@ -572,6 +596,14 @@ const submitB2BRequest = async (project) => {
         : activeFields[`slide${slideNumber}_line2`] || defaults[1]
     };
   });
+  const currentSlideImageKey = `${currentSlide}:${slides[currentSlide].url}`;
+  const isFallbackLogo =
+    slides[currentSlide].url === FALLBACK_LOGO_URL ||
+    fallbackLogoSource === currentSlideImageKey;
+  const isRolePlaceholder = slides[currentSlide].isPlaceholder && !isFallbackLogo;
+  const isMissingSlideImage =
+    slides[currentSlide].isPlaceholder ||
+    fallbackLogoSource === currentSlideImageKey;
 
 
   return (
@@ -725,7 +757,24 @@ const submitB2BRequest = async (project) => {
       {/* SLIDER BLOCK */}
       <div className="relative w-full bg-slate-950 border border-slate-900 rounded-3xl overflow-hidden shadow-2xl">
         <div className="relative h-[550px] w-full bg-slate-900 group">
-          {slides[currentSlide].url && <img src={slides[currentSlide].url} alt="Banner" className="w-full h-full object-cover opacity-60 transition-all duration-500" />}
+          <img
+            src={slides[currentSlide].url}
+            alt=""
+            data-fallback-logo={isFallbackLogo ? '1' : undefined}
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.dataset.fallbackLogo = '1';
+              event.currentTarget.src = FALLBACK_LOGO_URL;
+              setFallbackLogoSource(currentSlideImageKey);
+            }}
+            className={`w-full h-full transition-all duration-500 ${
+              isFallbackLogo
+                ? 'object-contain p-4 opacity-35'
+                : isRolePlaceholder
+                  ? 'object-contain p-4 opacity-90'
+                : 'object-cover opacity-60'
+            }`}
+          />
           <div className="absolute inset-0 flex flex-col justify-end p-8 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent pointer-events-none space-y-2">
             <p className="text-cyan-400 text-xs tracking-widest uppercase">{slides[currentSlide].l1}</p>
             <h1 className="text-white font-black text-2xl md:text-3xl tracking-tight uppercase leading-tight">{slides[currentSlide].l2}</h1>
@@ -735,6 +784,29 @@ const submitB2BRequest = async (project) => {
 
           <button type="button" onClick={() => setCurrentSlide(p => (p - 1 + slides.length) % slides.length)} className="absolute left-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-slate-950/60 border border-slate-800 text-white hover:bg-slate-900 opacity-0 group-hover:opacity-100 z-20 cursor-pointer">&lt;</button>
           <button type="button" onClick={() => setCurrentSlide(p => (p + 1) % slides.length)} className="absolute right-4 top-1/2 -translate-y-1/2 p-2 rounded-full bg-slate-950/60 border border-slate-800 text-white hover:bg-slate-900 opacity-0 group-hover:opacity-100 z-20 cursor-pointer">&gt;</button>
+
+          {isMissingSlideImage && (
+            canEditSlider ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRequestMaskOpen(false);
+                  setIsSliderMaskOpen(true);
+                }}
+                title="Dieses Bild erscheint auch als Titelbild in der Suche (ProfileCard). Klicken, um den Slider zu bearbeiten."
+                className="absolute top-3 left-3 z-20 rounded-md border border-cyan-400/30 bg-slate-950/85 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan-200/95 backdrop-blur-sm hover:border-cyan-300 cursor-pointer"
+              >
+                SLIDER-BILD FEHLT
+              </button>
+            ) : (
+              <span
+                title="Dieses Bild erscheint auch als Titelbild in der Suche (ProfileCard)."
+                className="absolute top-3 left-3 z-20 rounded-md border border-cyan-400/30 bg-slate-950/85 px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-cyan-200/95 backdrop-blur-sm"
+              >
+                SLIDER-BILD FEHLT
+              </span>
+            )
+          )}
 
           {canEditSlider && !isSliderMaskOpen && (
             <button type="button" data-profile-edit-trigger onClick={() => { setIsRequestMaskOpen(false); setIsSliderMaskOpen(true); }}
@@ -789,32 +861,14 @@ const submitB2BRequest = async (project) => {
               <div className="p-3 bg-slate-900/50 border border-slate-800 rounded-xl space-y-2">
                 <div className="text-cyan-400 text-[9px] tracking-wide font-bold">// SLIDE 1 PARAMETER</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <div className="flex gap-1"><input type="text" name="slide1_url" placeholder="Bild URL" value={tickerFields.slide1_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide1_image')}</div>
+                  <div className="space-y-2">
+                    <div className="flex gap-1"><input type="text" name="slide1_url" placeholder="Bild URL" value={tickerFields.slide1_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide1_image')}</div>
+                    <button type="button" onClick={() => openSliderPicker(1)} title="Bild aus der Medienbibliothek auswählen" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold uppercase tracking-wider text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/20 cursor-pointer">
+                      <Image size={14} /> Bild wählen
+                    </button>
+                  </div>
                   <div className="flex gap-1"><input type="text" name="slide1_line1" placeholder="WILLKOMMEN AUF MEINEM PROFIL" value={tickerFields.slide1_line1 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide1_line1')}</div>
                   <div className="flex gap-1"><input type="text" name="slide1_line2" placeholder="GIGSDA LIVE PROTOCOL 2026" value={tickerFields.slide1_line2 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide1_line2')}</div>
-                  <input name="slide1_url"/>
-                  <button
-                    type="button"
-                    onClick={async () => {
-
-                      setSelectedSlide(1);
-
-                      const assets =
-                        await getMediaAssets();
-
-                      setSliderAssets(
-                        assets.filter(
-                          a => a.media_type === 'image'
-                        )
-                      );
-
-                      setIsSliderChooserOpen(true);
-
-                    }}
-                  >
-                    Bild wählen
-                  </button>
-
                 </div>
               </div>
 
@@ -822,32 +876,14 @@ const submitB2BRequest = async (project) => {
               <div className="p-3 bg-slate-900/50 border border-slate-800 rounded-xl space-y-2">
                 <div className="text-cyan-400 text-[9px] tracking-wide font-bold">// SLIDE 2 PARAMETER</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <div className="flex gap-1"><input type="text" name="slide2_url" placeholder="Bild URL" value={tickerFields.slide2_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide2_image')}</div>
+                  <div className="space-y-2">
+                    <div className="flex gap-1"><input type="text" name="slide2_url" placeholder="Bild URL" value={tickerFields.slide2_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide2_image')}</div>
+                    <button type="button" onClick={() => openSliderPicker(2)} title="Bild aus der Medienbibliothek auswählen" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold uppercase tracking-wider text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/20 cursor-pointer">
+                      <Image size={14} /> Bild wählen
+                    </button>
+                  </div>
                   <div className="flex gap-1"><input type="text" name="slide2_line1" placeholder="LIVE IMPRESSIONEN" value={tickerFields.slide2_line1 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide2_line1')}</div>
                   <div className="flex gap-1"><input type="text" name="slide2_line2" placeholder="FESTIVAL TOURNEE 2026" value={tickerFields.slide2_line2 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide2_line2')}</div>
-                  <input name="slide2_url"/>
-                  <button
-                    type="button"
-                    onClick={async () => {
-
-                      setSelectedSlide(2);
-
-                      const assets =
-                        await getMediaAssets();
-
-                      setSliderAssets(
-                        assets.filter(
-                          a => a.media_type === 'image'
-                        )
-                      );
-
-                      setIsSliderChooserOpen(true);
-
-                    }}
-                  >
-                    Bild wählen
-                  </button>
-
                 </div>
               </div>
 
@@ -855,31 +891,14 @@ const submitB2BRequest = async (project) => {
               <div className="p-3 bg-slate-900/50 border border-slate-800 rounded-xl space-y-2">
                 <div className="text-cyan-400 text-[9px] tracking-wide font-bold">// SLIDE 3 PARAMETER</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <div className="flex gap-1"><input type="text" name="slide3_url" placeholder="Bild URL" value={tickerFields.slide3_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide3_image')}</div>
+                  <div className="space-y-2">
+                    <div className="flex gap-1"><input type="text" name="slide3_url" placeholder="Bild URL" value={tickerFields.slide3_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide3_image')}</div>
+                    <button type="button" onClick={() => openSliderPicker(3)} title="Bild aus der Medienbibliothek auswählen" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold uppercase tracking-wider text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/20 cursor-pointer">
+                      <Image size={14} /> Bild wählen
+                    </button>
+                  </div>
                   <div className="flex gap-1"><input type="text" name="slide3_line1" placeholder="BOOKING & ANFRAGEN" value={tickerFields.slide3_line1 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide3_line1')}</div>
                   <div className="flex gap-1"><input type="text" name="slide3_line2" placeholder="JETZT TERMIN SICHERN" value={tickerFields.slide3_line2 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide3_line2')}</div>
-                  <input name="slide3_url"/>
-                  <button
-                    type="button"
-                    onClick={async () => {
-
-                      setSelectedSlide(3);
-
-                      const assets =
-                        await getMediaAssets();
-
-                      setSliderAssets(
-                        assets.filter(
-                          a => a.media_type === 'image'
-                        )
-                      );
-
-                      setIsSliderChooserOpen(true);
-
-                    }}
-                  >
-                    Bild wählen
-                  </button>
                 </div>
               </div>
 
@@ -887,31 +906,14 @@ const submitB2BRequest = async (project) => {
               <div className="p-3 bg-slate-900/50 border border-slate-800 rounded-xl space-y-2">
                 <div className="text-cyan-400 text-[9px] tracking-wide font-bold">// SLIDE 4 PARAMETER</div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <div className="flex gap-1"><input type="text" name="slide4_url" placeholder="Bild URL" value={tickerFields.slide4_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide4_image')}</div>
+                  <div className="space-y-2">
+                    <div className="flex gap-1"><input type="text" name="slide4_url" placeholder="Bild URL" value={tickerFields.slide4_url || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide4_image')}</div>
+                    <button type="button" onClick={() => openSliderPicker(4)} title="Bild aus der Medienbibliothek auswählen" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs font-bold uppercase tracking-wider text-cyan-300 transition hover:border-cyan-400 hover:bg-cyan-500/20 cursor-pointer">
+                      <Image size={14} /> Bild wählen
+                    </button>
+                  </div>
                   <div className="flex gap-1"><input type="text" name="slide4_line1" placeholder="NEXT GIGS" value={tickerFields.slide4_line1 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide4_line1')}</div>
                   <div className="flex gap-1"><input type="text" name="slide4_line2" placeholder="CHECK DEN EVENT RADAR" value={tickerFields.slide4_line2 || ''} onChange={handleTickerChange} className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white focus:outline-none focus:border-cyan-500" />{renderTickerToggle('slide4_line2')}</div>
-                  <input name="slide4_url"/>
-                  <button
-                    type="button"
-                    onClick={async () => {
-
-                      setSelectedSlide(4);
-
-                      const assets =
-                        await getMediaAssets();
-
-                      setSliderAssets(
-                        assets.filter(
-                          a => a.media_type === 'image'
-                        )
-                      );
-
-                      setIsSliderChooserOpen(true);
-
-                    }}
-                  >
-                    Bild wählen
-                  </button>
                 </div>
               </div>
 

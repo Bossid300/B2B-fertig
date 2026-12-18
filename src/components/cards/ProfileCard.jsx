@@ -1,6 +1,7 @@
-import React from "react";
+import { useState } from "react";
 import { ArrowUpRight, MapPin, Music } from "lucide-react";
 import ReportContentLink from "../ReportContentLink";
+import { getRolePlaceholder } from "../../utils/profilePlaceholders";
 
 const ROLE_CONFIG = {
   Veranstalter: {
@@ -66,6 +67,7 @@ export default function ProfileCard({
   onPortfolio,
   isGuest = false,
 }) {
+  const [failedAvatarSrc, setFailedAvatarSrc] = useState("");
   if (!user) return null;
 
   const role = user.role || user.type || "Künstler";
@@ -76,7 +78,11 @@ export default function ProfileCard({
   };
 
   const bannerSrc = user.slide1_url || user.bannerUrl || "";
+  const isPlaceholder = !bannerSrc;
+  const activeBannerSrc = bannerSrc || getRolePlaceholder(role);
+
   const avatarSrc = user.avatarMediaUrl || user.avatarUrl || "";
+  const showAvatarImage = Boolean(avatarSrc && failedAvatarSrc !== avatarSrc);
   const displayName = user.Klarname || user.name || "Profil";
   const subName =
     user.Klarname && user.name && user.Klarname !== user.name ? user.name : "";
@@ -112,14 +118,30 @@ export default function ProfileCard({
 
       {/* BANNER-BILD */}
       <div className="h-28 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
-        {bannerSrc ? (
-          <img
-            src={bannerSrc}
-            alt={displayName}
-            className="w-full h-full object-cover opacity-85 group-hover:scale-105 group-hover:opacity-100 transition-all duration-500"
-          />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-br from-slate-900 via-[#0b162a] to-slate-950" />
+        <img
+          src={activeBannerSrc}
+          alt={displayName}
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.dataset.fallbackLogo = "1";
+            e.currentTarget.src = "/logos/gigsda-logo-1.svg";
+          }}
+          className={`w-full h-full group-hover:scale-105 transition-all duration-500 ${
+            isPlaceholder
+              ? "object-contain p-3 opacity-35 saturate-50"
+              : "object-cover opacity-85 group-hover:opacity-100"
+          }`}
+        />
+
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-slate-950/35" />
+
+        {isPlaceholder && (
+          <span
+            title="Kein eigenes Slider-/Banner-Bild hinterlegt – Rollen-Platzhalter aktiv"
+            className="absolute top-2.5 left-2.5 z-10 inline-flex items-center rounded-md border border-cyan-400/30 bg-slate-950/85 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-cyan-200/95 backdrop-blur-sm"
+          >
+            Slider-Bild fehlt
+          </span>
         )}
 
         <span
@@ -135,15 +157,21 @@ export default function ProfileCard({
           {/* NUR DER AVATAR ÜBERLAPPT DAS BANNER, DER NAME BLEIBT SAUBER DARUNTER */}
           <div className="flex items-start gap-3">
             <div className="-mt-6 w-16 h-16 rounded-xl border-2 border-[#081120] overflow-hidden bg-slate-900 shadow-xl shrink-0 relative z-20">
-              {avatarSrc ? (
+              {showAvatarImage ? (
                 <img
                   src={avatarSrc}
-                  alt={displayName}
+                  alt=""
+                  onError={(event) => {
+                    event.currentTarget.onerror = null;
+                    setFailedAvatarSrc(avatarSrc);
+                  }}
                   className="w-full h-full object-cover"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-sm font-mono font-black text-slate-400 bg-slate-900">
-                  {displayName.substring(0, 2).toUpperCase()}
+                  {displayName.trim().split(/\s+/).length > 1
+                    ? displayName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()
+                    : displayName.trim().slice(0, 2).toUpperCase()}
                 </div>
               )}
             </div>

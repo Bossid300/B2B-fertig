@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, MapPin, Star, Briefcase, Calendar, ChevronRight, X, Sparkles, Filter, ShieldCheck, Heart, User, Clock, ArrowRight } from 'lucide-react';
+import { Search, MapPin, Star, Briefcase, Calendar, ChevronRight, X, Sparkles, Filter, ShieldCheck, Heart, User, Clock, ArrowRight, List, Map } from 'lucide-react';
 import ProfileCard from './components/cards/ProfileCard';
 import { getPublicProfiles } from './services/apiService';
 import { saveCrewRequest } from './services/apiService';
@@ -402,23 +402,110 @@ const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Ve
 return (
   <div className="max-w-6xl mx-auto p-6 bg-slate-950 border border-slate-900 rounded-3xl font-mono text-white shadow-2xl relative space-y-6">
 
-      {/* BANNER HEADER */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 border border-slate-900 p-8 mb-8 shadow-2xl">
-        <div className="absolute top-0 right-0 p-6 text-slate-800 opacity-20 pointer-events-none">
-          <Sparkles size={160} />
+{/* BANNER HEADER (NEUER GIGSDA-STYLE) */}
+      <div className="relative overflow-hidden rounded-3xl border border-purple-500/30 bg-slate-950/90 p-6 sm:p-8 md:p-10 shadow-2xl">
+        {/* Subtile Hintergrund-Glows */}
+        <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-cyan-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-purple-600/15 blur-3xl" />
+
+        {/* Dekoratives Icon im Hintergrund */}
+        <div className="absolute -right-6 -top-6 text-cyan-400/10 pointer-events-none">
+          <Sparkles size={180} />
         </div>
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-950/40 border border-cyan-500/30 text-cyan-400 text-[10px] font-black uppercase tracking-widest mb-4 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
-            <ShieldCheck size={12} /> Gigsda Engine V1.0 Activated
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="max-w-2xl space-y-3 font-sans">
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3.5 py-1 text-[11px] font-mono font-bold uppercase tracking-widest text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.15)]">
+              <ShieldCheck size={13} />
+              <span>GIGSDA SEARCH Explorer</span>
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl font-black uppercase tracking-tight text-white leading-tight">
+              Portfolios, Profil &amp;{' '}
+              <span className="bg-gradient-to-r from-cyan-400 via-pink-500 to-purple-500 bg-clip-text text-transparent">
+                Netzwerk
+              </span>
+            </h1>
+
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+              Durchsuche das verifizierte GIGSDA-Netzwerk nach Künstlern, Technikern, Locations und Crews rund um{' '}
+              <span className="text-white font-semibold">{baseLocation || 'deine Region'}</span>.
+            </p>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black uppercase tracking-tight mb-2 bg-gradient-to-r from-white via-slate-200 to-slate-500 bg-clip-text text-transparent">
-            Portfolios | Profil | Netzwerk
-          </h1>
-          <p className="text-xs text-slate-400 leading-relaxed max-w-lg uppercase tracking-wide">
-            Durchsuche das verifizierte Gigsda-Netzwerk nach Technikern, Künstlern und Allianzen für deine anstehenden Produktionen.
-          </p>
+
+          {/* Kompakte Live-Status-Chips rechts */}
+          <div className="flex flex-wrap items-center gap-2.5 font-sans shrink-0">
+            <div
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/70 p-1"
+              role="group"
+              aria-label="Ansicht wählen"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.12)]'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <List size={14} />
+                <span>Liste</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('map')}
+                aria-pressed={viewMode === 'map'}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                  viewMode === 'map'
+                    ? 'bg-cyan-500/20 text-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.12)]'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Map size={14} />
+                <span>Karte</span>
+              </button>
+            </div>
+
+            <div className="inline-flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <span className="animate-pulse">⚡</span>
+              <span>{filteredUsers.length} Treffer</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setProfileView(profileView === 'live' ? 'demo' : 'live')}
+              title={profileView === 'live' ? 'LIVE Profile aktiv – klicken für DEMO' : 'DEMO Profile aktiv – klicken für LIVE'}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-mono font-bold uppercase tracking-wider transition cursor-pointer ${
+                profileView === 'live'
+                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+              }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  profileView === 'live'
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                    : 'bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.9)]'
+                }`}
+              />
+              <span>{profileView === 'live' ? 'Live' : 'Demo'}</span>
+            </button>
+
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('events')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 transition hover:border-cyan-400/50 hover:text-white cursor-pointer"
+              >
+                <Calendar size={14} className="text-cyan-400" />
+                <span>Events</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>    
+      </div>
 
 
       {/* 🎛️ FILTER-LEISTE */}
@@ -575,85 +662,6 @@ return (
         </div>
 
       </div>
-
-      {/* 💳 TREFFER */}
-      <div className="
-        mt-6
-        mb-4
-        inline-flex
-        items-center
-        gap-2
-        px-3
-        py-1
-        rounded-xl
-        border
-        border-yellow-500/30
-        bg-yellow-500/5
-      ">
-        <span className="animate-pulse">
-          ⚡
-        </span>
-
-        <span className="
-          text-yellow-400
-          text-xs
-          uppercase
-          tracking-widest
-          font-black
-        ">
-          {filteredUsers.length} TREFFER GEFUNDEN
-        </span>
-
-
-        <div className="flex items-center gap-2">
-
-          <button
-            onClick={() => setViewMode('list')}
-            className={
-              viewMode === 'list'
-                ? 'px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-500 text-cyan-400 text-[10px]'
-                : 'px-3 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 text-[10px]'
-            }
-          >
-            🗂️ LISTE
-          </button>
-
-          <button
-            onClick={() => setViewMode('map')}
-            className={
-              viewMode === 'map'
-                ? 'px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-500 text-cyan-400 text-[10px]'
-                : 'px-3 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 text-[10px]'
-            }
-          >
-            🗺️ KARTE
-          </button>
-
-        </div>
-
-
-        <button
-          onClick={() =>
-            setProfileView(
-              profileView === 'live'
-                ? 'demo'
-                : 'live'
-            )
-          }
-          className="flex items-center gap-2"
-        >
-          <span
-            className={
-              profileView === 'live'
-                ? 'w-3 h-3 rounded-full bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.8)]'
-                : 'w-3 h-3 rounded-full bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.8)]'
-            }
-          />
-        </button>
-
-      </div>
-
-
 
       {/* 💳 VISITENKARTEN-GRID / KARTEN-ANSICHT */}
       {viewMode === 'list' ? (

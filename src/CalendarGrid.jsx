@@ -164,9 +164,7 @@ export default function CalendarGrid({
             ...dayEvents.map((ev) => ({
               key: `ev-${ev.id}`,
               type: (ev.event_type || ev.type) === 'voting' ? 'voting' : 'event',
-              label: isGuest && (ev.event_type || ev.type) !== 'voting'
-                ? 'Event'
-                : ev.title || ev.name,
+              label: ev.title || ev.name,
             })),
             ...dayFreeSpots.map((sp) => ({
               key: `sp-${sp.id}`,

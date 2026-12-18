@@ -195,7 +195,7 @@ export default function CalendarPage({
     });
   };
 
-  const [searchRadius, setSearchRadius] = useState(500);
+  const [searchRadius, setSearchRadius] = useState(50);
   const [baseLocation, setBaseLocation] = useState('Braunau');
   const [baseCoordinates, setBaseCoordinates] = useState(null);
 
