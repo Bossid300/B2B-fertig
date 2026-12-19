@@ -61,10 +61,11 @@ function loadGoogleMapsApi() {
   return googleMapsApiPromise;
 }
 
-function LoadedSearchMap({ users, center, onUserSelect }) {
+function LoadedSearchMap({ users, center, radius, onUserSelect }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
   const markersRef = useRef([]);
+  const radiusCircleRef = useRef(null);
   const [apiReady, setApiReady] = useState(false);
   const [loadError, setLoadError] = useState('');
 
@@ -187,6 +188,46 @@ function LoadedSearchMap({ users, center, onUserSelect }) {
     });
   }, [apiReady, center]);
 
+  useEffect(() => {
+    if (!mapInstance.current || !center?.lat || !center?.lng || !Number.isFinite(radius)) {
+      return;
+    }
+
+    const map = mapInstance.current;
+    const circleRadius = Math.max(0, radius) * 1000;
+
+    if (circleRadius === 0) {
+      if (radiusCircleRef.current) {
+        radiusCircleRef.current.setMap(null);
+        radiusCircleRef.current = null;
+      }
+      map.setCenter({ lat: Number(center.lat), lng: Number(center.lng) });
+      map.setZoom(14);
+      return;
+    }
+
+    if (!radiusCircleRef.current) {
+      radiusCircleRef.current = new window.google.maps.Circle({
+        map,
+        center: { lat: Number(center.lat), lng: Number(center.lng) },
+        radius: circleRadius,
+        strokeColor: '#22d3ee',
+        strokeOpacity: 0.8,
+        strokeWeight: 2,
+        fillColor: '#22d3ee',
+        fillOpacity: 0.08,
+        clickable: false
+      });
+    } else {
+      radiusCircleRef.current.setOptions({
+        center: { lat: Number(center.lat), lng: Number(center.lng) },
+        radius: circleRadius
+      });
+    }
+
+    map.fitBounds(radiusCircleRef.current.getBounds(), 40);
+  }, [apiReady, center, radius]);
+
   if (loadError) {
     return (
       <div className="flex h-[700px] items-center justify-center bg-slate-900 px-6 text-center text-red-300">
@@ -206,12 +247,13 @@ function LoadedSearchMap({ users, center, onUserSelect }) {
   );
 }
 
-export default function SearchMap({ users = [], center, onUserSelect }) {
+export default function SearchMap({ users = [], center, radius, onUserSelect }) {
   return (
     <GoogleMapsConsent>
       <LoadedSearchMap
         users={users}
         center={center}
+        radius={radius}
         onUserSelect={onUserSelect}
       />
     </GoogleMapsConsent>

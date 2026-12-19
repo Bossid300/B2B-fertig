@@ -443,6 +443,8 @@ useEffect(() => {
         >
           MEDIEN
         </span>
+
+{/*  
         <span
           onClick={() => triggerNav('pricing')}
           className={`${desktopBase} ${
@@ -453,6 +455,8 @@ useEffect(() => {
         >
           PREISE
         </span>
+*/}
+
         <span
           onClick={() => triggerNav('features')}
           className={`${desktopBase} ${view === 'features' ? activeClass : inactiveClass}`}
@@ -625,7 +629,7 @@ useEffect(() => {
           >
             🖼️ MEDIEN
           </button>
-
+{/*  
           <button
             onClick={() => triggerNav('pricing')}
             className={`${mobileBase} ${
@@ -636,7 +640,7 @@ useEffect(() => {
           >
             💎 PREISE
           </button>
-
+*/}
           <button
             onClick={() => triggerNav('features')}
             className={`${mobileBase} ${

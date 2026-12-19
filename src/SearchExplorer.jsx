@@ -701,6 +701,7 @@ return (
               <SearchMap
                 users={filteredUsers}
                 center={baseCoordinates}
+                radius={searchRadius}
                 onUserSelect={setSelectedUser}
               />
               {selectedUser && (

@@ -454,6 +454,7 @@ return (
         <SearchMap
           users={filteredEvents}
           center={baseCoordinates}
+          radius={searchRadius}
           onUserSelect={setSelectedEvent}
         />
 
