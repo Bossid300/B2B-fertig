@@ -3,6 +3,7 @@ import { formatTicketPrice, getTicketPriceRows } from '../utils/ticketPrices';
 import { AmenityBadges } from './AmenityTags';
 import ShareButton from './ShareButton';
 import EventReservationModal from './EventReservationModal';
+import EventImageActions from './EventImageActions';
 import { getEventAvailability } from '../services/apiService.js';
 
 export default function EventPromotionView({
@@ -12,12 +13,13 @@ export default function EventPromotionView({
   allowReservations = false,
 }) {
   const [reservationOpen, setReservationOpen] = useState(false);
+  const [imageOpen, setImageOpen] = useState(false);
   const [availabilityState, setAvailabilityState] = useState(null);
   const [availabilityRefresh, setAvailabilityRefresh] = useState(0);
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (reservationOpen) return;
+        if (reservationOpen || imageOpen) return;
         onClose?.();
       }
     };
@@ -31,7 +33,7 @@ export default function EventPromotionView({
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [onClose, reservationOpen]);
+  }, [onClose, reservationOpen, imageOpen]);
 
   const profileId =
     localStorage.getItem('gigsda_profile_id') || '';
@@ -341,6 +343,13 @@ export default function EventPromotionView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              <EventImageActions
+                banner={image}
+                flyer={promotionData.flyerImage}
+                onDialogChange={setImageOpen}
+                className="flex flex-wrap items-center gap-2.5"
+                buttonClassName="border border-zinc-700 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition hover:border-white hover:text-white"
+              />
               {hasTicketLink && (
                 <a
                   href={ticketLink}

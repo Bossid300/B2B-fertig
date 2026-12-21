@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { deepStrictEqual, strictEqual } from 'node:assert';
+import { deepStrictEqual, strictEqual, rejects } from 'node:assert';
 import { eventService } from './eventService.js';
 
 Object.defineProperty(globalThis, 'localStorage', {
@@ -98,6 +98,7 @@ test('ordinary promotion capacity is cached only after a successful save', async
     getItem: () => cache,
     setItem: (_key, value) => { cache = value; }
   });
+
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({
     json: async () => ({ success: false, error: 'Kontingent zu klein' })
   }));
@@ -113,4 +114,117 @@ test('ordinary promotion capacity is cached only after a successful save', async
   await eventService.saveEvent(changed, { optimistic: false });
   strictEqual(JSON.parse(cache)[0].promotionData.ticketStatus, 'Ausverkauft');
   deepStrictEqual(JSON.parse(cache)[0].reservationAvailability, availability);
+});
+
+test('saving a flyer updates only that image and revision in the latest cache', async (t) => {
+  const original = {
+    id: 'EVT-6', title: 'Event', promotionData: { promoImage: 'banner', flyerImage: 'old', lineup: 'Band' },
+    imageRevisions: { banner: 3, flyer: 1 }
+  };
+  let cache = JSON.stringify([original]);
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({
+    json: async () => ({ success: true, role: 'flyer', url: 'new', version: 2 })
+  }));
+  const result = await eventService.saveEventImage('EVT-6', 'flyer', 'new', 1);
+  const [, options] = fetchMock.mock.calls[0].arguments;
+  deepStrictEqual(JSON.parse(options.body), {
+    id: 'EVT-6', imageUpdate: { role: 'flyer', url: 'new', version: 1 }
+  });
+  deepStrictEqual(result.event, {
+    ...original, promotionData: { ...original.promotionData, flyerImage: 'new' },
+    imageRevisions: { banner: 3, flyer: 2, ticket: 0 }
+  });
+  deepStrictEqual(JSON.parse(cache), [result.event]);
+});
+
+test('a rejected image update leaves the cache unchanged', async (t) => {
+  const original = JSON.stringify([{ id: 'EVT-7', promotionData: { flyerImage: 'newer' }, imageRevisions: { flyer: 3 } }]);
+  let cache = original;
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  t.mock.method(globalThis, 'fetch', async () => ({
+    json: async () => ({ success: false, error: 'Das Bild wurde zwischenzeitlich geändert.' })
+  }));
+  await rejects(eventService.saveEventImage('EVT-7', 'flyer', 'older', 1), /zwischenzeitlich/);
+  strictEqual(cache, original);
+});
+
+test('a ticket image update preserves banner, flyer and their revisions', async (t) => {
+  const original = {
+    id: 'EVT-ticket',
+    promotionData: { promoImage: 'banner', flyerImage: 'flyer', ticketImage: 'old', lineup: 'Band' },
+    imageRevisions: { banner: 4, flyer: 3, ticket: 1 }
+  };
+  let cache = JSON.stringify([original]);
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  t.mock.method(globalThis, 'fetch', async () => ({
+    json: async () => ({ success: true, role: 'ticket', url: 'new', version: 2 })
+  }));
+  const result = await eventService.saveEventImage('EVT-ticket', 'ticket', 'new', 1);
+  deepStrictEqual(result.event, {
+    ...original,
+    promotionData: { ...original.promotionData, ticketImage: 'new' },
+    imageRevisions: { ...original.imageRevisions, ticket: 2 }
+  });
+  deepStrictEqual(JSON.parse(cache), [result.event]);
+});
+
+test('a delayed event save cannot roll back a newer ticket image', async (t) => {
+  const event = { id: 'EVT-ticket-delay', type: 'concert', promotionData: { ticketImage: 'old' }, imageRevisions: { ticket: 1 } };
+  let cache = JSON.stringify([event]);
+  let finishSave;
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { finishSave = resolve; }));
+  const save = eventService.saveEvent(event, { optimistic: false });
+  cache = JSON.stringify([{ ...event, promotionData: { ticketImage: 'new' }, imageRevisions: { ticket: 2 } }]);
+  finishSave({ json: async () => ({ success: true, imageState: { promotionData: event.promotionData, imageRevisions: event.imageRevisions } }) });
+  await save;
+  strictEqual(JSON.parse(cache)[0].promotionData.ticketImage, 'new');
+  strictEqual(JSON.parse(cache)[0].imageRevisions.ticket, 2);
+});
+
+test('a delayed ordinary save response cannot roll back a newer image in the cache', async (t) => {
+  const event = { id: 'EVT-8', type: 'concert', promotionData: { promoImage: 'banner', flyerImage: 'old' }, imageRevisions: { banner: 1, flyer: 1 } };
+  let cache = JSON.stringify([event]);
+  let finishSave;
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { finishSave = resolve; }));
+  const save = eventService.saveEvent(event, { optimistic: false });
+  cache = JSON.stringify([{ ...event, promotionData: { ...event.promotionData, flyerImage: 'new' }, imageRevisions: { banner: 1, flyer: 2 } }]);
+  finishSave({ json: async () => ({ success: true, imageState: { promotionData: event.promotionData, imageRevisions: event.imageRevisions } }) });
+  await save;
+  strictEqual(JSON.parse(cache)[0].promotionData.flyerImage, 'new');
+  strictEqual(JSON.parse(cache)[0].imageRevisions.flyer, 2);
+});
+
+test('a delayed voting promotion response cannot roll back a newer image in the cache', async (t) => {
+  const event = { id: 'EVT-9', type: 'voting', promotionData: { promoImage: 'old' }, imageRevisions: { banner: 1 } };
+  let cache = JSON.stringify([event]);
+  let finishSave;
+  t.mock.property(globalThis, 'localStorage', {
+    getItem: () => cache,
+    setItem: (_key, value) => { cache = value; }
+  });
+  t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { finishSave = resolve; }));
+  const save = eventService.saveEvent(event, { promotionOnly: true });
+  cache = JSON.stringify([{ ...event, promotionData: { promoImage: 'new' }, imageRevisions: { banner: 2 } }]);
+  finishSave({ json: async () => ({ success: true, event }) });
+  await save;
+  strictEqual(JSON.parse(cache)[0].promotionData.promoImage, 'new');
+  strictEqual(JSON.parse(cache)[0].imageRevisions.banner, 2);
 });

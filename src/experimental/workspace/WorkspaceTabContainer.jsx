@@ -122,7 +122,7 @@ export default function WorkspaceTabContainer({
       </div>
 
       <div className="workspace-tabs-content">
-        <div ref={promotionCheckRef} style={{ display: activeTab === 'promotion' ? undefined : 'none' }} />
+        <div ref={promotionCheckRef} hidden={activeTab !== 'promotion'} />
         <div ref={votingContentRef} style={{ display: activeTab === 'voting' ? undefined : 'none' }} />
         {activeTab === 'reservations' && showReservationsTab && (
           <ReservationFilters

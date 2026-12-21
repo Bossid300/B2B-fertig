@@ -306,7 +306,7 @@ console.log(
   }, [onNavigate]);
 
 
-const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Veranstalter', 'Techniker', 'Logistik', 'Security', 'Design'];
+const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Veranstalter', 'Techniker', 'Logistik', 'Security', 'Design', 'Fan'];
 
   // ⚡ DIE ERWEITERTE FILTER-SCHLEIFE (Filtert nach Name, Rolle UND Radius!)
   const filteredUsers = allUsers.filter(user => {
@@ -368,26 +368,30 @@ const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Ve
       matchesRole = userRole.includes('security');
     } else if (selectedRole === 'Design') {
       matchesRole = userRole.includes('design');
+    } else if (selectedRole === 'Fan') {
+      matchesRole = userRole.includes('fan');
     } else {
       matchesRole = userRole.includes(selectedRole.toLowerCase());
     }
 
     // 2. 🛰️ DER REAKTIVE RADIUS-FILTER: Prüft die km-Distanz gegen den Schieberegler!
-    const userDistance =
-      baseCoordinates?.lat &&
-      baseCoordinates?.lng &&
-      user?.lat &&
-      user?.lng
-        ? distanceKm(
-            baseCoordinates.lat,
-            baseCoordinates.lng,
-            user.lat,
-            user.lng
-          )
-        : Number.MAX_VALUE;
+    const hasValidBaseCoordinates =
+      Number.isFinite(baseCoordinates?.lat) &&
+      Number.isFinite(baseCoordinates?.lng) &&
+      Math.abs(baseCoordinates.lat) <= 90 &&
+      Math.abs(baseCoordinates.lng) <= 180;
 
-
-    const matchesRadius = userDistance <= searchRadius;
+    const matchesRadius =
+      !hasValidBaseCoordinates || (
+        user?.lat &&
+        user?.lng &&
+        distanceKm(
+          baseCoordinates.lat,
+          baseCoordinates.lng,
+          user.lat,
+          user.lng
+        ) <= searchRadius
+      );
 
     return matchesSearch &&
        matchesRole &&
@@ -428,7 +432,7 @@ return (
             </h1>
 
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
-              Durchsuche das verifizierte GIGSDA-Netzwerk nach Künstlern, Technikern, Locations und Crews rund um{' '}
+              Durchsuche das verifizierte GIGSDA-Netzwerk nach Künstlern, Technikern, Locations, Crews und Fans rund um{' '}
               <span className="text-white font-semibold">{baseLocation || 'deine Region'}</span>.
             </p>
           </div>

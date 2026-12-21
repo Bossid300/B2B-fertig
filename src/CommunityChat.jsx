@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 import { eventService } from './services/eventService';
+import { getUnreadChatChannels, markChatChannelRead } from './utils/chatReadState';
 import {
   getProfilesDb,
   saveMessage,
@@ -66,8 +67,8 @@ export default function CommunityChat({
 
   const messagesContainerRef = useRef(null);
   // Der Polling-Interval liest diese Werte, damit er nie mit veraltetem State arbeitet
-  const knownMessagesRef = useRef({ eventId: null, ids: null });
-  const knownPersonalMessagesRef = useRef({ profileId: null, ids: null });
+  const chatHistoryEventIdRef = useRef(null);
+  const personalHistoryProfileIdRef = useRef(null);
   const personalLoadErrorLoggedRef = useRef(false);
   const appliedChatRequestRef = useRef(null);
   const activeChannelRef = useRef(activeChannel);
@@ -81,6 +82,11 @@ export default function CommunityChat({
   const activeStub = JSON.parse(localStorage.getItem('gigsda_active_event') || 'null');
   const events = eventService.getEvents();
   const activeEvent = events.find((e) => e.id === activeStub?.id);
+  const activeEventIdRef = useRef(activeEvent?.id);
+
+  useEffect(() => {
+    activeEventIdRef.current = activeEvent?.id;
+  }, [activeEvent?.id]);
 
   // Auto-Scroll nach unten bei neuen Nachrichten
   const scrollToBottom = () => {
@@ -130,30 +136,23 @@ export default function CommunityChat({
     setActiveScope(scope);
     setActiveChannel(channelId);
     setPersonalMessageError('');
-    announceChannelRead(channelId, scope);
-
-    const setUnread = scope === 'personal' ? setPersonalUnreadChannels : setUnreadChannels;
-    const key = scope === 'personal' ? String(channelId) : channelId;
-    setUnread((prev) => {
-      if (!prev[key]) return prev;
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
-    });
-  }, [announceChannelRead]);
+  }, []);
 
   useEffect(() => {
-    if (!isVisible) return;
-    announceChannelRead(activeChannel, activeScope);
+    if (!isVisible || !currentUserId || (activeScope === 'event' && !activeEvent?.id)) return;
+    if (activeScope === 'event' && chatHistoryEventIdRef.current !== activeEvent.id) return;
+    if (activeScope === 'personal' && personalHistoryProfileIdRef.current !== currentUserId) return;
+    const messages = activeScope === 'personal' ? personalHistory : chatHistory;
+    markChatChannelRead(messages, currentUserId, activeScope, activeEvent?.id, activeChannel);
     const setUnread = activeScope === 'personal' ? setPersonalUnreadChannels : setUnreadChannels;
-    const key = activeScope === 'personal' ? String(activeChannel) : activeChannel;
-    setUnread((prev) => {
-      if (!prev[key]) return prev;
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
+    setUnread((current) => {
+      if (!current[String(activeChannel)]) return current;
+      const next = { ...current };
+      delete next[String(activeChannel)];
+      return next;
     });
-  }, [isVisible, activeChannel, activeScope, announceChannelRead]);
+    announceChannelRead(activeChannel, activeScope);
+  }, [isVisible, activeChannel, activeScope, activeEvent?.id, currentUserId, chatHistory, personalHistory, announceChannelRead]);
 
   const hasCommunicationNotifications =
     Object.keys(unreadChannels).length > 0 ||
@@ -169,6 +168,10 @@ export default function CommunityChat({
     if (!activeEvent?.id) return;
     try {
       const result = await getMessages(activeEvent.id);
+      if (activeEventIdRef.current !== activeEvent.id) return;
+      if (result?.success === false) {
+        throw new Error(result.error || 'Chatnachrichten konnten nicht geladen werden.');
+      }
       const dbMessages = (result.messages || []).map((msg) => ({
         id: msg.id,
         senderId: String(msg.sender_profile_id ?? ''),
@@ -178,46 +181,12 @@ export default function CommunityChat({
       }));
       const userId = currentUserIdRef.current;
       if (userId) {
-        const known = knownMessagesRef.current;
-        if (known.eventId !== activeEvent.id || !known.ids) {
-          knownMessagesRef.current = {
-            eventId: activeEvent.id,
-            ids: new Set(dbMessages.map((m) => m.id))
-          };
-          const initialUnread = {};
-          dbMessages.forEach((msg) => {
-            if (
-              !isMessageForCurrentUser(msg, userId) ||
-              String(msg.senderId) === String(userId)
-            ) return;
-
-            const key = getConversationKey(msg, userId);
-            const isViewing = isVisibleRef.current
-              && activeScopeRef.current === 'event'
-              && key === activeChannelRef.current;
-            if (!isViewing) initialUnread[key] = true;
-          });
-          setUnreadChannels(initialUnread);
-        } else {
-          const newUnread = {};
-          dbMessages.forEach((msg) => {
-            if (known.ids.has(msg.id)) return;
-            known.ids.add(msg.id);
-            if (
-              !isMessageForCurrentUser(msg, userId) ||
-              String(msg.senderId) === String(userId)
-            ) return;
-            const key = getConversationKey(msg, userId);
-            const isViewing = isVisibleRef.current
-              && activeScopeRef.current === 'event'
-              && key === activeChannelRef.current;
-            if (!isViewing) newUnread[key] = true;
-          });
-          if (Object.keys(newUnread).length > 0) {
-            setUnreadChannels((prev) => ({ ...prev, ...newUnread }));
-          }
+        if (isVisibleRef.current && activeScopeRef.current === 'event') {
+          markChatChannelRead(dbMessages, userId, 'event', activeEvent.id, activeChannelRef.current);
         }
+        setUnreadChannels(getUnreadChatChannels(dbMessages, userId, 'event', activeEvent.id));
       }
+      chatHistoryEventIdRef.current = activeEvent.id;
       setChatHistory(dbMessages);
       if (isVisibleRef.current && userId && activeScopeRef.current === 'event') {
         window.dispatchEvent(new CustomEvent('chat-channel-read', {
@@ -288,39 +257,12 @@ export default function CommunityChat({
         text: msg.message_text,
         time: msg.created_at
       }));
-      const known = knownPersonalMessagesRef.current;
-
-      if (known.profileId !== String(currentProfileId) || !known.ids) {
-        knownPersonalMessagesRef.current = {
-          profileId: String(currentProfileId),
-          ids: new Set(messages.map((message) => message.id))
-        };
-        const initialUnread = {};
-        messages.forEach((msg) => {
-          if (msg.recipientId !== String(currentProfileId)) return;
-          const conversationId = msg.senderId;
-          const isViewing = isVisibleRef.current
-            && activeScopeRef.current === 'personal'
-            && String(activeChannelRef.current) === conversationId;
-          if (!isViewing) initialUnread[conversationId] = true;
-        });
-        setPersonalUnreadChannels(initialUnread);
-      } else {
-        const newUnread = {};
-        messages.forEach((msg) => {
-          if (known.ids.has(msg.id)) return;
-          known.ids.add(msg.id);
-          if (msg.recipientId !== String(currentProfileId)) return;
-          const isViewing = isVisibleRef.current
-            && activeScopeRef.current === 'personal'
-            && String(activeChannelRef.current) === msg.senderId;
-          if (!isViewing) newUnread[msg.senderId] = true;
-        });
-        if (Object.keys(newUnread).length > 0) {
-          setPersonalUnreadChannels((prev) => ({ ...prev, ...newUnread }));
-        }
+      if (isVisibleRef.current && activeScopeRef.current === 'personal') {
+        markChatChannelRead(messages, currentProfileId, 'personal', null, activeChannelRef.current);
       }
+      setPersonalUnreadChannels(getUnreadChatChannels(messages, currentProfileId, 'personal', null));
 
+      personalHistoryProfileIdRef.current = currentProfileId;
       setPersonalHistory(messages);
       if (isVisibleRef.current && activeScopeRef.current === 'personal') {
         window.dispatchEvent(new CustomEvent('chat-channel-read', {

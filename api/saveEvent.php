@@ -7,15 +7,17 @@ require_once __DIR__ . '/cors.php';
 require_once __DIR__ . '/votingPhase.php';
 require_once __DIR__ . '/reservationAvailability.php';
 
-$syncEventBannerUsage = static function ($pdo, $eventId, $ownerId, $eventData) {
+$syncEventImageUsage = static function ($pdo, $eventId, $ownerId, $eventData, $role) {
     $promotionData = is_array($eventData['promotionData'] ?? null)
         ? $eventData['promotionData']
         : [];
-    $bannerUrl = $promotionData['promoImage'] ?? null;
+    $field = ['banner' => 'promoImage', 'flyer' => 'flyerImage', 'ticket' => 'ticketImage'][$role];
+    $parameter = 'event_' . $role;
+    $imageUrl = $promotionData[$field] ?? null;
     $assetId = null;
     if (
-        is_string($bannerUrl)
-        && preg_match('~^/api/media\.php\?event_banner=([a-f0-9-]{36})$~i', $bannerUrl, $matches)
+        is_string($imageUrl)
+        && preg_match('~^/api/media\.php\?' . $parameter . '=([a-f0-9-]{36})$~i', $imageUrl, $matches)
     ) {
         $assetId = strtolower($matches[1]);
     }
@@ -29,7 +31,7 @@ $syncEventBannerUsage = static function ($pdo, $eventId, $ownerId, $eventData) {
             WHERE mu.media_asset_id = :asset_id
               AND mu.entity_type = 'event'
               AND mu.entity_id = :event_id
-              AND mu.usage_role = 'banner'
+              AND mu.usage_role = :role
               AND mu.deleted_at IS NULL
               AND ma.owner_profile_id = :owner_id
               AND ma.media_type = 'image'
@@ -42,11 +44,12 @@ $syncEventBannerUsage = static function ($pdo, $eventId, $ownerId, $eventData) {
         $usageStmt->execute([
             ':asset_id' => $assetId,
             ':event_id' => $eventId,
-            ':owner_id' => $ownerId
+            ':owner_id' => $ownerId,
+            ':role' => $role
         ]);
         $keepUsageId = $usageStmt->fetchColumn();
         if (!$keepUsageId) {
-            throw new RuntimeException('Das Bannerbild ist diesem Event nicht zugeordnet.');
+            throw new RuntimeException('Das Bild ist diesem Event nicht zugeordnet.');
         }
     }
 
@@ -55,16 +58,39 @@ $syncEventBannerUsage = static function ($pdo, $eventId, $ownerId, $eventData) {
         SET deleted_at = CURRENT_TIMESTAMP
         WHERE entity_type = 'event'
           AND entity_id = :event_id
-          AND usage_role = 'banner'
+          AND usage_role = :role
           AND deleted_at IS NULL
     ";
-    $cleanupParams = [':event_id' => $eventId];
+    $cleanupParams = [':event_id' => $eventId, ':role' => $role];
     if ($keepUsageId !== null) {
         $cleanupSql .= ' AND id <> :keep_usage_id';
         $cleanupParams[':keep_usage_id'] = $keepUsageId;
     }
     $cleanupStmt = $pdo->prepare($cleanupSql);
     $cleanupStmt->execute($cleanupParams);
+};
+
+$preserveEventImages = static function ($incoming, $stored) {
+    $storedPromotion = is_array($stored['promotionData'] ?? null) ? $stored['promotionData'] : [];
+    $incomingPromotion = is_array($incoming['promotionData'] ?? null) ? $incoming['promotionData'] : [];
+    foreach (['promoImage', 'flyerImage', 'ticketImage'] as $field) {
+        if (array_key_exists($field, $storedPromotion)) {
+            $incomingPromotion[$field] = $storedPromotion[$field];
+        } else {
+            unset($incomingPromotion[$field]);
+        }
+    }
+    if ($incomingPromotion || array_key_exists('promotionData', $incoming)
+        || array_key_exists('promoImage', $storedPromotion) || array_key_exists('flyerImage', $storedPromotion)
+        || array_key_exists('ticketImage', $storedPromotion)) {
+        $incoming['promotionData'] = $incomingPromotion;
+    }
+    if (isset($stored['imageRevisions']) && is_array($stored['imageRevisions'])) {
+        $incoming['imageRevisions'] = $stored['imageRevisions'];
+    } else {
+        unset($incoming['imageRevisions']);
+    }
+    return $incoming;
 };
 
 session_start();
@@ -82,7 +108,10 @@ $input = is_array($input) ? $input : [];
 $updateOnly = !empty($input['updateOnly']);
 $promotionOnly = !empty($input['promotionOnly']);
 $createOnly = !empty($input['createOnly']);
-unset($input['updateOnly'], $input['promotionOnly'], $input['createOnly']);
+$preserveImageFields = ($input['preserveImageFields'] ?? false) === true;
+$hasImageUpdate = array_key_exists('imageUpdate', $input);
+$imageUpdate = $input['imageUpdate'] ?? null;
+unset($input['updateOnly'], $input['promotionOnly'], $input['createOnly'], $input['imageUpdate'], $input['preserveImageFields']);
 
 if (empty($input['id'])) {
     http_response_code(400);
@@ -219,14 +248,127 @@ try {
         && $existingEvent
         && (string)$existingEvent['owner_id'] === (string)$actorProfileId;
 
-    $storedEventData = $existingEvent
-        ? json_decode($existingEvent['event_json'] ?? '', true)
-        : [];
+    $storedJson = $existingEvent['event_json'] ?? null;
+    $storedEventData = $storedJson === null || $storedJson === ''
+        ? []
+        : json_decode($storedJson, true);
+    $storedEventValid = is_array($storedEventData);
     if (!is_array($storedEventData)) {
         $storedEventData = [];
     }
     $existingVotingStatus = $storedEventData['status'] ?? null;
     $isExistingVoting = $existingEvent && $existingEvent['event_type'] === 'voting';
+
+    if ($existingEvent && !$storedEventValid) {
+        $pdo->rollBack();
+        http_response_code(409);
+        echo json_encode(['success' => false, 'error' => 'Die gespeicherten Eventdaten sind ungültig und können nicht sicher aktualisiert werden.']);
+        exit;
+    }
+
+    if ($hasImageUpdate) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+            || stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
+            $pdo->rollBack();
+            http_response_code(415);
+            echo json_encode(['success' => false, 'error' => 'Ungültiges Anfrageformat.']);
+            exit;
+        }
+        if (!$actorProfileId || !$actorAuthUserId || !$isOwner) {
+            $pdo->rollBack();
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Nur der angemeldete Veranstalter kann Eventbilder ändern.']);
+            exit;
+        }
+        $fetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '';
+        $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+        $originHost = $origin !== '' ? parse_url($origin, PHP_URL_HOST) : null;
+        $originPort = $origin !== '' ? parse_url($origin, PHP_URL_PORT) : null;
+        $requestParts = parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''));
+        $requestPort = $requestParts['port'] ?? null;
+        if (
+            $fetchSite === 'cross-site'
+            || ($origin !== '' && (!$originHost
+                || strtolower($originHost) !== strtolower($requestParts['host'] ?? '')
+                || ($originPort !== $requestPort && !($originPort === null && in_array($requestPort, [80, 443], true)))))
+        ) {
+            $pdo->rollBack();
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Ungültiger Anfrage-Ursprung.']);
+            exit;
+        }
+        $role = is_array($imageUpdate) ? ($imageUpdate['role'] ?? null) : null;
+        $url = is_array($imageUpdate) ? ($imageUpdate['url'] ?? null) : null;
+        $version = is_array($imageUpdate) ? ($imageUpdate['version'] ?? null) : null;
+        if (!$storedEventValid || !in_array($role, ['banner', 'flyer', 'ticket'], true)
+            || !is_string($url) || strlen($url) > 4096 || !is_int($version) || $version < 0
+            || (isset($storedEventData['promotionData']) && !is_array($storedEventData['promotionData']))) {
+            $pdo->rollBack();
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Ungültige Bildänderung oder Eventdaten.']);
+            exit;
+        }
+        if ($isExistingVoting) {
+            $deadline = votingPromotionDeadline($storedEventData, $existingEvent['event_date'] ?? null);
+            if (!$deadline || new DateTimeImmutable('now') >= $deadline) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => 'Die Promotion kann nicht mehr bearbeitet werden.']);
+                exit;
+            }
+        }
+        $urlParts = parse_url($url);
+        $requestHost = parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+        if (is_array($urlParts) && ($urlParts['path'] ?? '') === '/api/media.php'
+            && (!isset($urlParts['host']) || ($requestHost && strcasecmp($urlParts['host'], $requestHost) === 0))) {
+            parse_str($urlParts['query'] ?? '', $parameters);
+            if (isset($parameters['event_banner']) || isset($parameters['event_flyer']) || isset($parameters['event_ticket'])) {
+                $parameter = 'event_' . $role;
+                $assetId = $parameters[$parameter] ?? null;
+                if (!is_string($assetId) || !preg_match('/^[a-f0-9-]{36}$/i', $assetId)
+                    || $url !== '/api/media.php?' . $parameter . '=' . rawurlencode($assetId)) {
+                    $pdo->rollBack();
+                    http_response_code(400);
+                    echo json_encode(['success' => false, 'error' => 'Dieses Eventbild gehört nicht zum gewählten Bildfeld.'], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+            }
+        }
+        $versions = is_array($storedEventData['imageRevisions'] ?? null) ? $storedEventData['imageRevisions'] : [];
+        $currentVersion = $versions[$role] ?? 0;
+        if (!is_int($currentVersion) || $currentVersion !== $version || $currentVersion === PHP_INT_MAX) {
+            $pdo->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'error' => 'Das Bild wurde zwischenzeitlich geändert. Bitte lade das Event neu.']);
+            exit;
+        }
+        $field = ['banner' => 'promoImage', 'flyer' => 'flyerImage', 'ticket' => 'ticketImage'][$role];
+        $storedEventData['promotionData'][$field] = $url;
+        $versions[$role] = $currentVersion + 1;
+        $storedEventData['imageRevisions'] = $versions;
+        $syncEventImageUsage($pdo, $eventId, $existingEvent['owner_id'], $storedEventData, $role);
+        $update = $pdo->prepare('UPDATE events SET event_json = :event_json WHERE id = :id');
+        $update->execute([
+            ':event_json' => json_encode($storedEventData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            ':id' => $eventId
+        ]);
+        $pdo->commit();
+        echo json_encode(['success' => true, 'role' => $role, 'url' => $url, 'version' => $versions[$role]], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($existingEvent && !$preserveImageFields && is_array($input['promotionData'] ?? null)) {
+        $storedPromotion = is_array($storedEventData['promotionData'] ?? null) ? $storedEventData['promotionData'] : [];
+        foreach (['promoImage', 'flyerImage', 'ticketImage'] as $field) {
+            if (array_key_exists($field, $input['promotionData'])
+                && $input['promotionData'][$field] !== ($storedPromotion[$field] ?? '')) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => 'Eventbilder können nur mit der aktuellen Promotion-Version geändert werden. Bitte lade die Seite neu.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        }
+    }
 
     if (
         $existingEvent
@@ -276,6 +418,7 @@ try {
                 $updatedEvent[$field] = $input[$field];
             }
         }
+        $updatedEvent = $preserveEventImages($updatedEvent, $storedEventData);
         $updatedDate = $existingEvent['event_date'] ?? null;
         if (array_key_exists('event_date', $input)) {
             $updatedDate = $input['event_date'];
@@ -301,7 +444,6 @@ try {
         $updatedEvent['updatedAt'] = round(microtime(true) * 1000);
         $updatedEvent['ownerId'] = $existingEvent['owner_id'];
         $updatedEvent['owner_id'] = $existingEvent['owner_id'];
-        $syncEventBannerUsage($pdo, $eventId, $existingEvent['owner_id'], $updatedEvent);
         $update = $pdo->prepare("
             UPDATE events
             SET venue = :venue, event_date = :event_date, event_json = :event_json, updated_at = :updated_at
@@ -442,12 +584,14 @@ try {
     }
 
     if ($existingEvent) {
+        $input = $preserveEventImages($input, $storedEventData);
         if (array_key_exists('checklist', $storedEventData)) {
             $input['checklist'] = $storedEventData['checklist'];
         } else {
             unset($input['checklist']);
         }
     } else {
+        unset($input['imageRevisions']);
         unset($input['checklist']);
     }
 
@@ -559,15 +703,18 @@ try {
         ':id' => $eventId
     ]);
 
-    if ($existingEvent && $isOwner) {
-        $syncEventBannerUsage($pdo, $eventId, $storedOwnerId, $input);
-    }
-
     $pdo->commit();
 
     echo json_encode([
         'success' => true,
         'eventId' => $eventId,
+        'imageState' => [
+            'promotionData' => array_intersect_key(
+                is_array($input['promotionData'] ?? null) ? $input['promotionData'] : [],
+                array_flip(['promoImage', 'flyerImage', 'ticketImage'])
+            ),
+            'imageRevisions' => $input['imageRevisions'] ?? []
+        ],
         'reservationAvailability' => $availability,
         'session_detected' => !empty($actorProfileId)
     ]);

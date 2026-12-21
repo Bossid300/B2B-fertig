@@ -37,6 +37,51 @@ und wird daher nicht als veröffentlicht ausgegeben.
 
 ---
 
+## Promotion: Banner gestalten
+
+Im Promotion-Tab können Veranstalter über „Banner gestalten“ ein Banner
+im Querformat 1200 × 600 oder einen Flyer im Hochformat 1024 × 1536 erstellen.
+Beim Formatwechsel bleiben die Elemente unverändert und müssen gegebenenfalls
+neu positioniert werden. Bilder und Logos werden zunächst nur lokal
+geladen; Eventdaten lassen sich als unabhängig bearbeitbare Texte einfügen.
+Elemente können verschoben, skaliert und über die Eigenschaften angepasst
+werden. Der PNG-Export ordnet das Bild nicht dem Event zu.
+„Banner gestalten“ ist auch in der Actionbar verfügbar. „Event generieren“
+ist dort als noch nicht verfügbare Funktion vorgemerkt.
+Der Banner-Designer öffnet sich direkt in der mittleren Arbeitsfläche;
+über „Zurück zur Promotion“ gelangt man zur Bearbeitung zurück.
+
+„Als Eventbanner übernehmen“ und „Als Eventflyer übernehmen“ ordnen das
+fertige Bild getrennt dem Event zu. Beide Bilder können im Promotion-Tab
+auch per Link oder Upload festgelegt werden. Bei gleichzeitig geänderten
+Bildern muss das Event neu geladen werden. Der Entwurf selbst wird nicht
+gespeichert und kann nach dem Schließen nicht weiterbearbeitet werden.
+
+Angemeldete Benutzer können über „KI-Motiv erstellen“ ein Hintergrundbild
+oder einen vollständigen Bildentwurf erzeugen. Optional kann ein ausgewähltes
+Bildelement als Vorlage dienen. Als Anbieter stehen Hugging Face und das
+kostenpflichtige Meta Muse Image zur Auswahl. Die ausgewählte Ausrichtung
+wird an den Anbieter übermittelt; Bildvorlagen werden ohne Beschnitt in das
+gewählte Format eingepasst.
+Eventinformationen, Gestaltungswünsche und gegebenenfalls die Bildvorlage
+werden an den ausgewählten Anbieter übermittelt. KI-Texte
+und Eventangaben müssen geprüft werden; eingebrannte Texte sind nicht einzeln
+bearbeitbar. Erst „In Designer einfügen“ ergänzt das Ergebnis als Bildelement;
+es wird nicht automatisch als Eventbanner übernommen.
+
+„Gemini-Prompt erstellen“ erzeugt lokal einen kopierbaren Auftrag im gewählten Format aus
+den vorhandenen Eventdaten und Gestaltungswünschen. Bei der Variante mit
+Bildvorlage muss das Bild zusätzlich in Gemini hochgeladen werden; eine
+automatische Übertragung findet nicht statt.
+
+Der PHP-Server benötigt cURL, gültige TLS-Zertifikate, HTTPS-Zugriff auf den
+Hugging-Face-Space und die Meta-API, ausreichende Laufzeit für die Generierung
+und ein genügend großes Upload-Limit für Bildvorlagen. Meta benötigt den
+serverseitigen API-Schlüssel in der geschützten, nicht versionierten
+`api/meta-config.php`. Es werden keine zusätzlichen Datenbanktabellen benötigt.
+
+---
+
 ## 📦 KOMPONENTEN-ÜBERSICHT
 
 ### **Dateistruktur**

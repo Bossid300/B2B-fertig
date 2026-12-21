@@ -302,7 +302,7 @@ export default function ProfileGalleryBox({ currentProfileId, isOwner }) {
       {isGalleryChooserOpen && (
       <div className="fixed inset-0 z-[10000] bg-black/70 backdrop-blur-sm flex items-center justify-center">
 
-        <div className="bg-slate-950 border border-cyan-500/30 rounded-3xl p-6">
+        <div className="w-full max-w-5xl bg-slate-950 border border-cyan-500/30 rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
 
           <h3 className="text-white text-xl mb-4">
             Galeriebild wählen

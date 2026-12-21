@@ -226,7 +226,7 @@ function mediaServeImage($pdo, $assetId, $profileId = null, $avatarOnly = false)
     exit;
 }
 
-function mediaServeEventBanner($pdo, $assetId)
+function mediaServeEventImage($pdo, $assetId, $role)
 {
     if (!preg_match('/^[a-f0-9-]{36}$/i', $assetId)) {
         mediaRespond(400, ['success' => false, 'error' => 'Ungültige Medien-ID.']);
@@ -242,17 +242,19 @@ function mediaServeEventBanner($pdo, $assetId)
           AND ma.status = 'ready'
           AND ma.deleted_at IS NULL
           AND mu.entity_type = 'event'
-          AND mu.usage_role = 'banner'
+          AND mu.usage_role = :role
           AND mu.visibility = 'public'
           AND mu.deleted_at IS NULL
     ");
-    $stmt->execute([':id' => $assetId]);
+    $stmt->execute([':id' => $assetId, ':role' => $role]);
     $usages = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    $bannerUrl = '/api/media.php?event_banner=' . rawurlencode($assetId);
+    $field = ['banner' => 'promoImage', 'flyer' => 'flyerImage', 'ticket' => 'ticketImage'][$role];
+    $parameter = 'event_' . $role;
+    $imageUrl = '/api/media.php?' . $parameter . '=' . rawurlencode($assetId);
 
     foreach ($usages as $usage) {
         $event = json_decode($usage['event_json'] ?? '', true);
-        if (is_array($event) && ($event['promotionData']['promoImage'] ?? null) === $bannerUrl) {
+        if (is_array($event) && ($event['promotionData'][$field] ?? null) === $imageUrl) {
             mediaServeImage($pdo, $assetId);
         }
     }
@@ -268,7 +270,7 @@ function mediaServeEventBanner($pdo, $assetId)
         }
     }
 
-    mediaRespond(404, ['success' => false, 'error' => 'Bannerbild nicht gefunden.']);
+    mediaRespond(404, ['success' => false, 'error' => 'Eventbild nicht gefunden.']);
 }
 
 function mediaProfileAudioUrl($assetId)
@@ -594,10 +596,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['avatar_asset'])) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['event_banner'])) {
     try {
-        mediaServeEventBanner($pdo, (string) $_GET['event_banner']);
+        mediaServeEventImage($pdo, (string) $_GET['event_banner'], 'banner');
     } catch (Throwable $e) {
         error_log('Media event banner delivery error: ' . $e->getMessage());
         mediaRespond(500, ['success' => false, 'error' => 'Bannerbild konnte nicht geladen werden.']);
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['event_flyer'])) {
+    try {
+        mediaServeEventImage($pdo, (string) $_GET['event_flyer'], 'flyer');
+    } catch (Throwable $e) {
+        error_log('Media event flyer delivery error: ' . $e->getMessage());
+        mediaRespond(500, ['success' => false, 'error' => 'Flyerbild konnte nicht geladen werden.']);
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['event_ticket'])) {
+    try {
+        mediaServeEventImage($pdo, (string) $_GET['event_ticket'], 'ticket');
+    } catch (Throwable $e) {
+        error_log('Media event ticket delivery error: ' . $e->getMessage());
+        mediaRespond(500, ['success' => false, 'error' => 'Ticketbild konnte nicht geladen werden.']);
     }
 }
 
@@ -652,7 +672,7 @@ try {
                   FROM media_usages event_banner_usage
                   WHERE event_banner_usage.media_asset_id = ma.id
                     AND event_banner_usage.entity_type = 'event'
-                    AND event_banner_usage.usage_role = 'banner'
+                    AND event_banner_usage.usage_role IN ('banner', 'flyer', 'ticket')
               )
             ORDER BY ma.created_at DESC
         ");
@@ -673,6 +693,62 @@ try {
                 'success' => false,
                 'error' => 'Ungültige Medien-ID.'
             ]);
+        }
+
+        if (in_array($_GET['action'] ?? '', ['discard-event-banner', 'discard-event-flyer', 'discard-event-ticket'], true)) {
+            $role = substr($_GET['action'], strlen('discard-event-'));
+            $eventId = $_GET['event_id'] ?? '';
+            if (!is_string($eventId) || trim($eventId) === '' || strlen($eventId) > 128) {
+                mediaRespond(400, ['success' => false, 'error' => 'Ungültige Event-ID.']);
+            }
+            $pdo->beginTransaction();
+            $eventStmt = $pdo->prepare('SELECT event_json FROM events WHERE id = :id AND BINARY owner_id = BINARY :owner_id FOR UPDATE');
+            $eventStmt->execute([':id' => $eventId, ':owner_id' => $profileId]);
+            $eventJson = $eventStmt->fetchColumn();
+            if ($eventJson === false) {
+                $pdo->rollBack();
+                mediaRespond(403, ['success' => false, 'error' => 'Event nicht gefunden oder keine Berechtigung.']);
+            }
+            $event = json_decode($eventJson, true);
+            if (!is_array($event)) {
+                throw new RuntimeException('Eventdaten konnten nicht geprüft werden.');
+            }
+            $imageUrl = '/api/media.php?event_' . $role . '=' . rawurlencode($assetId);
+            if (($event['promotionData']['promoImage'] ?? null) === $imageUrl
+                || ($event['promotionData']['flyerImage'] ?? null) === $imageUrl
+                || ($event['promotionData']['ticketImage'] ?? null) === $imageUrl) {
+                $pdo->commit();
+                mediaRespond(200, ['success' => true, 'in_use' => true]);
+            }
+            $assetStmt = $pdo->prepare("
+                SELECT ma.storage_key FROM media_assets ma
+                INNER JOIN media_usages mu ON mu.media_asset_id = ma.id
+                WHERE ma.id = :id AND ma.owner_profile_id = :owner_id AND ma.deleted_at IS NULL
+                  AND mu.entity_type = 'event' AND mu.entity_id = :event_id
+                  AND mu.usage_role = :role
+                  AND NOT EXISTS (
+                      SELECT 1 FROM media_usages other_usage
+                      WHERE other_usage.media_asset_id = ma.id
+                        AND other_usage.deleted_at IS NULL
+                        AND (other_usage.entity_type <> 'event' OR other_usage.entity_id <> :other_event_id
+                             OR other_usage.usage_role <> :other_role)
+                  )
+                FOR UPDATE
+            ");
+            $assetStmt->execute([':id' => $assetId, ':owner_id' => $profileId, ':event_id' => $eventId, ':other_event_id' => $eventId, ':role' => $role, ':other_role' => $role]);
+            $asset = $assetStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$asset) {
+                $pdo->rollBack();
+                mediaRespond(404, ['success' => false, 'error' => 'Banner-Upload nicht gefunden.']);
+            }
+            $filePath = mediaStorageDirectory() . DIRECTORY_SEPARATOR . $asset['storage_key'];
+            if (is_file($filePath) && !unlink($filePath)) {
+                throw new RuntimeException('Bannerdatei konnte nicht entfernt werden.');
+            }
+            $deleteStmt = $pdo->prepare('UPDATE media_assets SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id');
+            $deleteStmt->execute([':id' => $assetId]);
+            $pdo->commit();
+            mediaRespond(200, ['success' => true, 'in_use' => false]);
         }
 
         $stmt = $pdo->prepare("
@@ -736,8 +812,10 @@ try {
         mediaLinkProfileAudioAsset($pdo, $profileId, $authUserId);
     }
 
-    $isEventBanner = ($_GET['action'] ?? '') === 'event-banner';
-    if ($isEventBanner) {
+    $eventImageActions = ['event-banner' => 'banner', 'event-flyer' => 'flyer', 'event-ticket' => 'ticket'];
+    $eventImageRole = $eventImageActions[$_GET['action'] ?? ''] ?? null;
+    $isEventImage = $eventImageRole !== null;
+    if ($isEventImage) {
         $eventId = $_POST['event_id'] ?? '';
         if (!is_string($eventId) || trim($eventId) === '' || strlen($eventId) > 128) {
             mediaRespond(400, ['success' => false, 'error' => 'Ungültige Event-ID.']);
@@ -820,7 +898,7 @@ try {
     }
 
     [$mediaType, , $maxBytes] = $allowedTypes[$mimeType];
-    if ($isEventBanner && $mediaType !== 'image') {
+    if ($isEventImage && $mediaType !== 'image') {
         mediaRespond(415, ['success' => false, 'error' => 'Bitte eine Bilddatei auswählen.']);
     }
     if ($isProfileAudio && $mediaType !== 'audio') {
@@ -860,7 +938,7 @@ try {
     }
 
     try {
-        if ($isEventBanner || $isProfileAudio) {
+        if ($isEventImage || $isProfileAudio) {
             $pdo->beginTransaction();
         }
         $stmt = $pdo->prepare("
@@ -899,13 +977,13 @@ try {
             ':size_bytes' => $upload['size'],
             ':checksum_sha256' => $checksum
         ]);
-        if ($isEventBanner) {
+        if ($isEventImage) {
             $usageStmt = $pdo->prepare("
                 INSERT INTO media_usages (
                     id, media_asset_id, entity_type, entity_id, usage_role,
                     visibility, created_by_auth_user_id
                 )
-                SELECT :id, :asset_id, 'event', e.id, 'banner', 'public', :auth_user_id
+                SELECT :id, :asset_id, 'event', e.id, :role, 'public', :auth_user_id
                 FROM events e
                 WHERE e.id = :event_id AND BINARY e.owner_id = BINARY :owner_id
             ");
@@ -914,7 +992,8 @@ try {
                 ':asset_id' => $assetId,
                 ':auth_user_id' => $authUserId,
                 ':event_id' => $eventId,
-                ':owner_id' => $profileId
+                ':owner_id' => $profileId,
+                ':role' => $eventImageRole
             ]);
             if ($usageStmt->rowCount() !== 1) {
                 $pdo->rollBack();
@@ -959,8 +1038,8 @@ try {
         'size_bytes' => (int) $upload['size'],
         'status' => 'ready'
     ];
-    if ($isEventBanner) {
-        $asset['banner_url'] = '/api/media.php?event_banner=' . rawurlencode($assetId);
+    if ($isEventImage) {
+        $asset[$eventImageRole . '_url'] = '/api/media.php?event_' . $eventImageRole . '=' . rawurlencode($assetId);
     }
     if ($isProfileAudio) {
         $asset['audio_url'] = mediaProfileAudioUrl($assetId);

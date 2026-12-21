@@ -7,6 +7,25 @@ import {
 
 const EVENTS_KEY = 'gigsda_events';
 
+const imageFields = { banner: 'promoImage', flyer: 'flyerImage', ticket: 'ticketImage' };
+
+function mergeImageState(event, incoming) {
+  const promotionData = { ...event.promotionData };
+  const imageRevisions = { ...event.imageRevisions };
+  for (const [role, field] of Object.entries(imageFields)) {
+    const currentVersion = imageRevisions[role] ?? 0;
+    const incomingVersion = incoming.imageRevisions?.[role] ?? 0;
+    if (incomingVersion < currentVersion) continue;
+    if (Object.hasOwn(incoming.promotionData || {}, field)) {
+      promotionData[field] = incoming.promotionData[field];
+    } else {
+      delete promotionData[field];
+    }
+    imageRevisions[role] = incomingVersion;
+  }
+  return { ...event, promotionData, imageRevisions };
+}
+
 const normalizeEventDate = (value) => {
   if (!value) return null;
 
@@ -83,6 +102,35 @@ export const eventService = {
     );
   },
 
+  async saveEventImage(eventId, role, url, version) {
+    const field = Object.hasOwn(imageFields, role) ? imageFields[role] : null;
+    if (!field || !Number.isSafeInteger(version) || version < 0 || typeof url !== 'string') {
+      throw new Error('Ungültige Bildänderung.');
+    }
+    const result = await saveEventDb({ id: eventId, imageUpdate: { role, url, version } });
+    if (!result?.success) throw new Error(result?.error || 'Das Eventbild konnte nicht gespeichert werden.');
+    if (result.role !== role || result.url !== url || result.version !== version + 1) {
+      throw new Error('Der Server hat die Bildänderung nicht eindeutig bestätigt. Bitte lade das Event neu.');
+    }
+    let event;
+    let cacheError = '';
+    try {
+      const events = this.getEvents();
+      event = events.find((item) => String(item?.id) === String(eventId));
+      if (!event) throw new Error('Event fehlt im lokalen Cache.');
+      const incoming = {
+        promotionData: { ...event.promotionData, [field]: url },
+        imageRevisions: { ...event.imageRevisions, [role]: result.version }
+      };
+      event = mergeImageState(event, incoming);
+      this.saveEvents(events.map((item) => String(item?.id) === String(eventId) ? event : item));
+    } catch (error) {
+      console.error('Eventbild gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.', error);
+      cacheError = 'Das Bild wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden. Bitte lade das Event neu.';
+    }
+    return { ...result, event, cacheError };
+  },
+
   async saveEvent(event, { updateOnly = false, promotionOnly = false, promotionDateChanged = false, optimistic = true } = {}) {
     if (promotionOnly) {
       try {
@@ -107,7 +155,8 @@ export const eventService = {
         const result = await saveEventDb(payload);
         if (result?.success && result.event) {
           const events = this.getEvents();
-          const savedEvent = { ...event, ...result.event };
+          const cachedEvent = events.find((item) => String(item.id) === String(event.id));
+          const savedEvent = mergeImageState({ ...event, ...result.event }, cachedEvent || result.event);
           this.saveEvents(events.some((item) => String(item.id) === String(event.id))
             ? events.map((item) => String(item.id) === String(event.id) ? { ...item, ...savedEvent } : item)
             : [savedEvent, ...events]);
@@ -146,10 +195,7 @@ export const eventService = {
               ev._id;
 
             return String(evId) === String(eventId)
-              ? {
-                  ...ev,
-                  ...event
-                }
+              ? mergeImageState({ ...ev, ...event }, ev)
               : ev;
           })
         : [
@@ -170,19 +216,25 @@ export const eventService = {
           }
         );
 
-      if (!optimistic && result?.success) {
+      if (result?.success && (!optimistic || result.imageState)) {
         try {
           const latestEvents = this.getEvents();
-          const savedEvent = result.reservationAvailability
+          let savedEvent = result.reservationAvailability
             ? {
                 ...event,
                 promotionData: { ...event.promotionData, ticketStatus: result.reservationAvailability.status || '' },
                 reservationAvailability: result.reservationAvailability
               }
             : event;
+          if (result.imageState) {
+            const cachedEvent = latestEvents.find((item) => item && String(item.id || item.eventId || item._id) === String(eventId));
+            const currentImages = cachedEvent || savedEvent;
+            savedEvent = mergeImageState(savedEvent, mergeImageState(currentImages, result.imageState));
+          }
           this.saveEvents(latestEvents.some((item) => item && String(item.id || item.eventId || item._id) === String(eventId))
             ? latestEvents.map((item) => item && String(item.id || item.eventId || item._id) === String(eventId) ? { ...item, ...savedEvent } : item)
             : [...latestEvents, savedEvent]);
+          return { ...result, event: savedEvent };
         } catch (error) {
           console.error('Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.', error);
           return { ...result, cacheError: 'Das Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.' };

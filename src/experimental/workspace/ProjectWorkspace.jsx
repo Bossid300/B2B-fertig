@@ -1394,7 +1394,7 @@ export default function ProjectWorkspace({
             ref={setPromotionPreviewTarget}
             className="workspace-details"
             style={{ display: activeTab === 'promotion' ? undefined : 'none' }}
-            aria-label="Promotion-Vorschau"
+            aria-label="Promotion-Details"
           />
         </div>
       </div>

@@ -8,6 +8,7 @@ import {
 } from './services/apiService';
 import { subscriptionService }
 from '../moduls/subscriptions/subscriptionService';
+import { getUnreadChatChannels } from './utils/chatReadState';
 
 import { FEATURES }
 from '../moduls/subscriptions/featureGates';
@@ -27,7 +28,6 @@ export default function GlobalNavigation({ view, setView, onLogout }) {
   const [unreadPersonalChannels, setUnreadPersonalChannels] = useState({});
   const [profileData, setProfileData] = useState(null);
   const knownChatMessagesRef = useRef({ eventId: null, ids: null });
-  const knownPersonalMessagesRef = useRef({ profileId: null, ids: null });
   const personalChatErrorLoggedRef = useRef(false);
   const [avatarUrl, setAvatarUrl] = useState('https://via.placeholder.com/32');
   const regRole = localStorage.getItem('gigsda_reg_role') || "Gast";
@@ -171,42 +171,8 @@ useEffect(() => {
       }));
       if (cancelled) return;
 
-      const getIncomingChannel = (message) => {
-        if (message.senderId === profileId) return null;
-        if (message.channel === 'all') return 'all';
-        return message.channel === profileId ? message.senderId : null;
-      };
-      const known = knownChatMessagesRef.current;
-
-      if (known.eventId !== eventId || !known.ids) {
-        knownChatMessagesRef.current = {
-          eventId,
-          ids: new Set(messages.map((message) => message.id))
-        };
-        const initialUnread = {};
-        if (view !== 'communitychat') {
-          messages.forEach((message) => {
-            const channel = getIncomingChannel(message);
-            if (channel) initialUnread[channel] = message.createdAt;
-          });
-        }
-        setUnreadChatChannels(initialUnread);
-        return;
-      }
-
-      const newUnread = {};
-      messages.forEach((message) => {
-        if (known.ids.has(message.id)) return;
-        known.ids.add(message.id);
-        const channel = getIncomingChannel(message);
-        if (channel) newUnread[channel] = message.createdAt;
-      });
-
-      if (view === 'communitychat') {
-        setUnreadChatChannels({});
-      } else if (Object.keys(newUnread).length > 0) {
-        setUnreadChatChannels((current) => ({ ...current, ...newUnread }));
-      }
+      knownChatMessagesRef.current = { eventId };
+      setUnreadChatChannels(getUnreadChatChannels(messages, profileId, 'event', eventId));
     } catch (error) {
       if (!cancelled) {
         console.error('Chat-Benachrichtigungen konnten nicht geladen werden:', error);
@@ -264,7 +230,6 @@ useEffect(() => {
     checking = true;
     const profileId = currentProfileId ? String(currentProfileId) : '';
     if (!profileId) {
-      knownPersonalMessagesRef.current = { profileId: null, ids: null };
       setUnreadPersonalChannels({});
       checking = false;
       return;
@@ -284,41 +249,7 @@ useEffect(() => {
       }));
       if (cancelled) return;
 
-      const known = knownPersonalMessagesRef.current;
-      const incomingConversation = (message) => (
-        message.recipientId === profileId && message.senderId !== profileId
-          ? message.senderId
-          : null
-      );
-      if (known.profileId !== profileId || !known.ids) {
-        knownPersonalMessagesRef.current = {
-          profileId,
-          ids: new Set(messages.map((message) => message.id))
-        };
-        const initialUnread = {};
-        if (view !== 'communitychat') {
-          messages.forEach((message) => {
-            const conversationId = incomingConversation(message);
-            if (conversationId) initialUnread[conversationId] = message.createdAt;
-          });
-        }
-        setUnreadPersonalChannels(initialUnread);
-        return;
-      }
-
-      const newUnread = {};
-      messages.forEach((message) => {
-        if (known.ids.has(message.id)) return;
-        known.ids.add(message.id);
-        const conversationId = incomingConversation(message);
-        if (conversationId) newUnread[conversationId] = message.createdAt;
-      });
-
-      if (view === 'communitychat') {
-        setUnreadPersonalChannels({});
-      } else if (Object.keys(newUnread).length > 0) {
-        setUnreadPersonalChannels((current) => ({ ...current, ...newUnread }));
-      }
+      setUnreadPersonalChannels(getUnreadChatChannels(messages, profileId, 'personal', null));
     } catch (error) {
       if (!cancelled && !personalChatErrorLoggedRef.current) {
         console.error('Persönliche Chat-Benachrichtigungen konnten nicht geladen werden:', error);

@@ -466,7 +466,9 @@ export async function saveEvent(event) {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(event)
+      body: JSON.stringify(event.imageUpdate || event.createOnly
+        ? event
+        : { ...event, preserveImageFields: true })
     }
   );
 

@@ -139,3 +139,31 @@ Für die bearbeitbare Free-Spot-Adresse zusätzlich
 `api/migrations/004_extend_free_spot_address.sql` anwenden. Straße und Hausnummer,
 PLZ und Ort werden bei Änderungen gemeinsam über die bestehende Google-Geocodierung
 aufgelöst; die neuen Koordinaten werden gespeichert. Alte Ortsangaben bleiben erhalten.
+
+## Geocoding-Limits
+
+Der Backend-Schlüssel steht als `geocoding_api_key` im bestehenden PHP-Array
+`api/meta-config.php`. Der vorhandene Eintrag `api_key` für die Bannerfunktion
+bleibt unverändert. Die Konfigurationsdatei ist von Git ausgeschlossen; ihr
+Webzugriff wird durch `api/.htaccess` gesperrt. Vor der Bereitstellung des
+Endpunkts den Geocoding-Schlüssel in der bestehenden Serverdatei eintragen,
+ohne deren übrige Werte zu überschreiben. Fehlt der Schlüssel, liefert der
+Endpunkt HTTP 503 und sendet keine Google-Anfrage.
+
+`api/geocode.php` und `api/geocodeRateLimit.php` gemeinsam bereitstellen. PHP muss
+das Verzeichnis `/home/.sites/47/site8678591/tmp/gigsda-geocode/` dauerhaft
+beschreiben können. Der Unterordner wird bei Bedarf erstellt und darf nicht für
+Gruppe oder andere Benutzer beschreibbar sein. Die Zählerdatei
+`gigsda-geocode-rate-limit.json` wird beim ersten gültigen Aufruf automatisch
+erstellt und muss für alle PHP-Prozesse derselbe dauerhaft gespeicherte
+Dateiinhalt sein; sie darf nicht während des Betriebs gelöscht werden.
+Prozessübergreifende `flock`-Sperren und gemeinsamer Speicher müssen auf dem
+Hosting bestätigt werden. Die Datei enthält Zeitpunkte und pseudonymisierte
+Client-IP-Werte, aber keine Adressen.
+
+Der Endpunkt erlaubt je Client-IP höchstens zehn Anfragen in beliebigen
+60 Sekunden und insgesamt höchstens 100 in beliebigen 24 Stunden. Er verwendet
+`REMOTE_ADDR`, nicht vom Client gesetzte Proxy-Header. Erreichte Limits liefern
+HTTP 429 mit `Retry-After`; nicht verfügbarer oder beschädigter Zählerspeicher
+liefert HTTP 503. Beide Fälle verhindern den Google-Aufruf. Die Begrenzung gilt
+nur für diesen PHP-Endpunkt, nicht für andere Nutzungen desselben API-Schlüssels.

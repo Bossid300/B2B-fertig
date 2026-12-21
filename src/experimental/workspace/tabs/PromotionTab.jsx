@@ -1,16 +1,40 @@
 import EventCard from '../../../components/cards/EventCard.jsx';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
-import { uploadEventBanner } from '../../../services/mediaService.js';
 import { getTicketPriceRows, getTicketPricing } from '../../../utils/ticketPrices.js';
 import { AmenitySelector } from '../../../components/AmenityTags.jsx';
 import EventPromotionView from '../../../components/EventPromotionView.jsx';
+import EventImageActions from '../../../components/EventImageActions.jsx';
+import BannerDesigner from '../components/BannerDesigner.jsx';
 
 const BANNER_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const MAX_BANNER_SIZE = 25 * 1024 * 1024;
+const CHECK_SECTIONS = [
+  { id: 'basics', label: '01 // Basisdaten & Zeitplan' },
+  { id: 'venue', label: '02 // Veranstaltungsort' },
+  { id: 'tickets', label: '03 // Tickets & Eventstatus' },
+  { id: 'description', label: '04 // Beschreibungen & Line-Up' },
+  { id: 'images', label: '05 // Banner, Flyer, Ticket' }
+];
 
 function hasValue(value) {
   return value != null && String(value).trim() !== '';
+}
+
+function PromotionSection({ title, color, open, onToggle, missingRequired, children }) {
+  return (
+    <details className="workspace-promotion__section bg-slate-900/70 border border-slate-800 rounded-2xl" open={open}>
+      <summary className="workspace-promotion__section-toggle" onClick={(event) => {
+        event.preventDefault();
+        onToggle();
+      }}>
+        <h3 className={`text-sm font-mono uppercase tracking-widest font-bold ${color}`}>{title}</h3>
+        {missingRequired && <span className="workspace-promotion__section-missing">Pflichtfelder fehlen</span>}
+        <span className="workspace-promotion__section-indicator" aria-hidden="true">{open ? '−' : '+'}</span>
+      </summary>
+      <div className="workspace-promotion__section-content space-y-4">{children}</div>
+    </details>
+  );
 }
 
 export default function PromotionTab({
@@ -27,10 +51,17 @@ export default function PromotionTab({
   promotionDateValid,
   onPromotionDateChange,
   checkTarget,
-  previewTarget
+  previewTarget,
+  onImageUrlChange,
+  onAdoptImage
 }) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [designerOpen, setDesignerOpen] = useState(false);
+  const [designerBusy, setDesignerBusy] = useState(false);
+  const [eventTextTarget, setEventTextTarget] = useState(null);
+  const [openSection, setOpenSection] = useState('basics');
+  const showDesigner = designerOpen && canEdit;
 
   const [selectedPromoEvent, setSelectedPromoEvent] = useState(null);
 
@@ -47,19 +78,21 @@ export default function PromotionTab({
   const ticketPricing = getTicketPricing(promoData);
 
   const checks = [
-    { label: 'Eventtitel', complete: hasValue(title), required: true },
-    { label: 'Kategorie', complete: hasValue(category), required: true },
-    { label: 'Datum', complete: promotionDateValid, required: true },
-    { label: 'Ort', complete: hasValue(promoData.venueName) || hasValue(promoData.city), required: true },
-    { label: 'Beschreibung', complete: hasValue(description), required: true },
-    { label: 'Line-Up', complete: hasValue(promoData.lineup) },
-    { label: 'Ticketpreis', complete: getTicketPriceRows({ promotionData: promoData }).length > 0 },
-    { label: 'FSK', complete: hasValue(promoData.fsk) },
-    { label: 'Ticketlink', complete: hasValue(promoData.ticketLink) },
-    { label: 'Bannerbild', complete: hasValue(banner), required: true }
+    { label: 'Eventtitel', complete: hasValue(title), required: true, section: 'basics' },
+    { label: 'Kategorie', complete: hasValue(category), required: true, section: 'basics' },
+    { label: 'Datum', complete: promotionDateValid, required: true, section: 'basics' },
+    { label: 'Ort', complete: hasValue(promoData.venueName) || hasValue(promoData.city), required: true, section: 'venue' },
+    { label: 'Ticketpreis', complete: getTicketPriceRows({ promotionData: promoData }).length > 0, section: 'tickets' },
+    { label: 'FSK', complete: hasValue(promoData.fsk), section: 'tickets' },
+    { label: 'Ticketlink', complete: hasValue(promoData.ticketLink), section: 'tickets' },
+    { label: 'Beschreibung', complete: hasValue(description), required: true, section: 'description' },
+    { label: 'Line-Up', complete: hasValue(promoData.lineup), section: 'description' },
+    { label: 'Bannerbild', complete: hasValue(banner), required: true, section: 'images' }
   ];
 
   const requiredComplete = checks.every((check) => !check.required || check.complete);
+  const hasMissingRequired = (section) => checks.some((check) => check.section === section && check.required && !check.complete);
+  const toggleSection = (section) => setOpenSection((current) => current === section ? null : section);
 
   const update = (field) => (event) => {
     setPromoData((current) => ({ ...current, [field]: event.target.value }));
@@ -68,7 +101,7 @@ export default function PromotionTab({
     setPromoData((current) => ({ ...current, ticketPricing: 'paid', [field]: event.target.value }));
   };
 
-  const handleBannerUpload = async (event) => {
+  const handleImageUpload = async (event, role) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
@@ -81,15 +114,10 @@ export default function PromotionTab({
 
     setUploading(true);
     try {
-      const asset = await uploadEventBanner(file, activeEvent.id);
-      if (!asset?.id || asset.media_type !== 'image' ||
-          asset.banner_url !== `/api/media.php?event_banner=${encodeURIComponent(asset.id)}`) {
-        throw new Error('Der Server hat keine gültige Bannerbild-URL zurückgegeben.');
-      }
-      setPromoData((current) => ({ ...current, promoImage: asset.banner_url }));
+      await onAdoptImage(file, role);
     } catch (error) {
-      console.error('Bannerbild konnte nicht hochgeladen werden.', error);
-      setUploadError(error.message || 'Das Bannerbild konnte nicht hochgeladen werden.');
+      console.error('Eventbild konnte nicht hochgeladen werden.', error);
+      setUploadError(error.message || 'Das Eventbild konnte nicht hochgeladen werden.');
     } finally {
       setUploading(false);
     }
@@ -122,30 +150,75 @@ export default function PromotionTab({
   const selectClass = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all cursor-pointer';
   const textareaClass = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all';
 
+  const preview = (
+    <section className="workspace-promotion__panel workspace-promotion__preview" aria-labelledby="promotion-preview-heading">
+      <h2 id="promotion-preview-heading">Live-Vorschau</h2>
+      <EventCard event={cardEvent} onViewEvent={setSelectedPromoEvent} />
+      <EventImageActions
+        banner={banner}
+        flyer={promoData.flyerImage}
+        ticket={promoData.ticketImage}
+        className="workspace-promotion__image-actions"
+        buttonClassName="workspace-promotion__image-button"
+      />
+      <div className="workspace-promotion__status">
+        <strong>Status</strong>
+        <span>🟡 In Planung</span>
+      </div>
+      <button type="button" className="workspace-promotion__publish" disabled>
+        Veröffentlichen
+      </button>
+      <p>Status ist ein Platzhalter; die Sichtbarkeit bleibt unverändert.</p>
+      <p>{requiredComplete
+        ? 'Veröffentlichen ist noch nicht verfügbar.'
+        : 'Pflichtfelder ergänzen. Veröffentlichen ist noch nicht verfügbar.'}</p>
+    </section>
+  );
+
   return (
     <>
-      {checkTarget && createPortal(
+      {checkTarget && !showDesigner && createPortal(
         <section className="workspace-promotion__panel" aria-labelledby="promotion-check-heading">
           <h2 id="promotion-check-heading">Promotion-Prüfung</h2>
           <p>Pflichtfelder sind mit * gekennzeichnet.</p>
-          <ul className="workspace-promotion__checks">
-            {checks.map((check) => (
-              <li key={check.label} className={check.complete ? 'is-complete' : 'is-missing'}>
-                <span aria-hidden="true">{check.complete ? '✓' : '✕'}</span>
-                <span>{check.label}{check.required ? ' *' : ''}</span>
-                <span className="workspace-promotion__sr-only">{check.complete ? ' vorhanden' : ' fehlt'}</span>
-              </li>
+          <div className="workspace-promotion__check-groups">
+            {CHECK_SECTIONS.map((section) => (
+              <section className="workspace-promotion__check-group" key={section.id} aria-label={section.label}>
+                <h3>{section.label}</h3>
+                <ul className="workspace-promotion__checks">
+                  {checks.filter((check) => check.section === section.id).map((check) => (
+                    <li key={check.label} className={check.complete ? 'is-complete' : check.required ? 'is-missing' : 'is-optional'}>
+                      <span aria-hidden="true">{check.complete ? '✓' : check.required ? '✕' : '–'}</span>
+                      <span>{check.label}{check.required ? ' *' : ''}</span>
+                      <span className="workspace-promotion__sr-only">{check.complete ? ' vorhanden' : ' fehlt'}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         </section>,
         checkTarget
       )}
 
-      <section className="workspace-promotion__panel workspace-promotion__editor space-y-6 text-slate-200" aria-labelledby="promotion-editor-heading">
-        <div className="border-b border-slate-800 pb-4">
-          <h2 id="promotion-editor-heading" className="text-xl font-black text-white tracking-tight">
-            Promotion-Bearbeitung
-          </h2>
+      <div className="workspace-canvas__toolbar workspace-promotion__toolbar" role="toolbar" aria-label="Promotion-Aktionen">
+        <button
+          type="button"
+          className="workspace-canvas__sort-btn"
+          onClick={() => setDesignerOpen((open) => !open)}
+          disabled={!canEdit || uploading || designerBusy}
+          aria-pressed={showDesigner}
+        >
+          {showDesigner ? 'Zurück zur Promotion' : 'Banner gestalten'}
+        </button>
+        <button type="button" className="workspace-canvas__sort-btn" disabled>
+          Event generieren (in Planung)
+        </button>
+        {showDesigner && <div ref={setEventTextTarget} className="banner-designer__event-actions" role="group" aria-label="Eventdaten einfügen" />}
+      </div>
+
+      <section className="workspace-promotion__panel workspace-promotion__editor space-y-6 text-slate-200" aria-labelledby="promotion-editor-heading" hidden={showDesigner}>
+        <div className="border-slate-800 pb-4">
           {!isOwner && (
             <p className="text-sm text-amber-400 mt-1">
               Nur der Veranstalter kann die Promotion bearbeiten.
@@ -161,13 +234,9 @@ export default function PromotionTab({
           )}
         </div>
 
-        <fieldset disabled={!canEdit} className="space-y-6 disabled:opacity-75">
+        <fieldset disabled={!canEdit} className="workspace-promotion__sections disabled:opacity-75">
           {/* 1. BASISDATEN & ZEITPLAN */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h3 className="text-sm font-mono uppercase tracking-widest text-cyan-400 font-bold">
-              01 // Basisdaten & Zeitplan
-            </h3>
-
+          <PromotionSection title="01 // Basisdaten & Zeitplan" color="text-cyan-400" open={openSection === 'basics'} onToggle={() => toggleSection('basics')} missingRequired={hasMissingRequired('basics')}>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               <label className={`${labelClass} md:col-span-8`}>
                 <span>Eventtitel *</span>
@@ -250,14 +319,10 @@ export default function PromotionTab({
                 />
               </label>
             </div>
-          </div>
+          </PromotionSection>
 
           {/* 2. LOCATION */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h3 className="text-sm font-mono uppercase tracking-widest text-purple-400 font-bold">
-              02 // Veranstaltungsort
-            </h3>
-
+          <PromotionSection title="02 // Veranstaltungsort" color="text-purple-400" open={openSection === 'venue'} onToggle={() => toggleSection('venue')} missingRequired={hasMissingRequired('venue')}>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               <label className={`${labelClass} md:col-span-12`}>
                 <span>Locationname</span>
@@ -299,14 +364,10 @@ export default function PromotionTab({
                 />
               </label>
             </div>
-          </div>
+          </PromotionSection>
 
           {/* 3. TICKETS & STATUS */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h3 className="text-sm font-mono uppercase tracking-widest text-emerald-400 font-bold">
-              03 // Tickets & Eventstatus
-            </h3>
-
+          <PromotionSection title="03 // Tickets & Eventstatus" color="text-emerald-400" open={openSection === 'tickets'} onToggle={() => toggleSection('tickets')}>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <label className={labelClass}>
                 <span>Eintritt</span>
@@ -383,46 +444,10 @@ export default function PromotionTab({
                 />
               </label>
             </div>
-          </div>
+          </PromotionSection>
 
-          {/* 4. BANNER, BESCHREIBUNGEN & LINE-UP */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-5">
-            <h3 className="text-sm font-mono uppercase tracking-widest text-amber-400 font-bold">
-              04 // Banner, Beschreibungen & Line-Up
-            </h3>
-
-            <div className="workspace-promotion__banner grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className={labelClass}>
-                <span>Bannerbild *</span>
-                <input
-                  type="text"
-                  placeholder="https://..."
-                  value={promoData.promoImage ?? ''}
-                  onChange={update('promoImage')}
-                  disabled={uploading}
-                  className={inputClass}
-                />
-              </label>
-
-              <label className={labelClass}>
-                <span>Bannerbild hochladen</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif,image/webp"
-                  onChange={handleBannerUpload}
-                  disabled={uploading}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-300 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-400 file:font-semibold file:cursor-pointer hover:file:bg-slate-700 transition-all"
-                />
-              </label>
-
-              {(uploading || uploadError) && (
-                <div className="md:col-span-2">
-                  {uploading && <p role="status" className="text-sm text-cyan-400">Bannerbild wird hochgeladen …</p>}
-                  {uploadError && <p className="workspace-promotion__error text-sm text-rose-400" role="alert">{uploadError}</p>}
-                </div>
-              )}
-            </div>
-
+          {/* 4. BESCHREIBUNGEN & LINE-UP */}
+          <PromotionSection title="04 // Beschreibungen & Line-Up" color="text-amber-400" open={openSection === 'description'} onToggle={() => toggleSection('description')} missingRequired={hasMissingRequired('description')}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className={`${labelClass} workspace-promotion__field--full`}>
                 <span>Kurzbeschreibung</span>
@@ -430,6 +455,16 @@ export default function PromotionTab({
                   rows={3}
                   value={promoData.shortDescription ?? ''}
                   onChange={update('shortDescription')}
+                  className={textareaClass}
+                />
+              </label>
+
+              <label className={`${labelClass} workspace-promotion__field--full`}>
+                <span>Ausführliche Beschreibung *</span>
+                <textarea
+                  rows={5}
+                  value={promoData.description ?? ''}
+                  onChange={update('description')}
                   className={textareaClass}
                 />
               </label>
@@ -459,48 +494,117 @@ export default function PromotionTab({
                 />
               </label>
 
-              <label className={`${labelClass} workspace-promotion__field--full`}>
-                <span>Ausführliche Beschreibung *</span>
-                <textarea
-                  rows={5}
-                  value={promoData.description ?? ''}
-                  onChange={update('description')}
-                  className={textareaClass}
+            </div>
+          </PromotionSection>
+
+          {/* 5. BANNER, FLYER, TICKET */}
+          <PromotionSection title="05 // Banner, Flyer, Ticket" color="text-amber-400" open={openSection === 'images'} onToggle={() => toggleSection('images')} missingRequired={hasMissingRequired('images')}>
+            <div className="workspace-promotion__banner grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className={labelClass}>
+                <span>Bannerbild *</span>
+                <input
+                  type="text"
+                  placeholder="https://..."
+                  value={promoData.promoImage ?? ''}
+                  onChange={(event) => onImageUrlChange('banner', event.target.value)}
+                  disabled={uploading}
+                  className={inputClass}
                 />
               </label>
+
+              <label className={labelClass}>
+                <span>Bannerbild hochladen</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={(event) => handleImageUpload(event, 'banner')}
+                  disabled={uploading}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-300 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-400 file:font-semibold file:cursor-pointer hover:file:bg-slate-700 transition-all"
+                />
+              </label>
+
+              <label className={labelClass}>
+                <span>Flyerbild</span>
+                <input
+                  type="text"
+                  placeholder="https://..."
+                  value={promoData.flyerImage ?? ''}
+                  onChange={(event) => onImageUrlChange('flyer', event.target.value)}
+                  disabled={uploading}
+                  className={inputClass}
+                />
+              </label>
+
+              <label className={labelClass}>
+                <span>Flyerbild hochladen</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={(event) => handleImageUpload(event, 'flyer')}
+                  disabled={uploading}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-300 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-400 file:font-semibold file:cursor-pointer hover:file:bg-slate-700 transition-all"
+                />
+              </label>
+
+              <label className={labelClass}>
+                <span>Vorverkaufsticketbild</span>
+                <input
+                  type="text"
+                  placeholder="https://..."
+                  value={promoData.ticketImage ?? ''}
+                  onChange={(event) => onImageUrlChange('ticket', event.target.value)}
+                  disabled={uploading}
+                  className={inputClass}
+                />
+              </label>
+
+              <label className={labelClass}>
+                <span>Vorverkaufsticketbild hochladen</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={(event) => handleImageUpload(event, 'ticket')}
+                  disabled={uploading}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-300 file:mr-4 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-800 file:text-cyan-400 file:font-semibold file:cursor-pointer hover:file:bg-slate-700 transition-all"
+                />
+              </label>
+
+              {(uploading || uploadError) && (
+                <div className="md:col-span-2">
+                  {uploading && <p role="status" className="text-sm text-cyan-400">Eventbild wird hochgeladen …</p>}
+                  {uploadError && <p className="workspace-promotion__error text-sm text-rose-400" role="alert">{uploadError}</p>}
+                </div>
+              )}
+              <button type="button" className="banner-designer__button md:col-span-2" onClick={() => setDesignerOpen(true)} disabled={uploading}>
+                Banner gestalten
+              </button>
             </div>
-          </div>
+
+          </PromotionSection>
         </fieldset>
       </section>
 
-      {previewTarget && createPortal(
-        <section className="workspace-promotion__panel workspace-promotion__preview" aria-labelledby="promotion-preview-heading">
-          <h2 id="promotion-preview-heading">Live-Vorschau</h2>
-
-          <EventCard
-            event={cardEvent}
-            onViewEvent={setSelectedPromoEvent}
-          />
-
-          <div className="workspace-promotion__status">
-            <strong>Status</strong>
-            <span>🟡 In Planung</span>
-          </div>
-          <button type="button" className="workspace-promotion__publish" disabled>
-            Veröffentlichen
-          </button>
-          <p>Status ist ein Platzhalter; die Sichtbarkeit bleibt unverändert.</p>
-          <p>{requiredComplete
-            ? 'Veröffentlichen ist noch nicht verfügbar.'
-            : 'Pflichtfelder ergänzen. Veröffentlichen ist noch nicht verfügbar.'}</p>
-        </section>,
-        previewTarget
-      )}
+      {previewTarget && !showDesigner && createPortal(preview, previewTarget)}
 
       {selectedPromoEvent && (
         <EventPromotionView
           event={selectedPromoEvent}
           onClose={() => setSelectedPromoEvent(null)}
+        />
+      )}
+      {showDesigner && (
+        <BannerDesigner
+          event={activeEvent}
+          promoData={promoData}
+          date={promotionDate}
+          toolsTarget={checkTarget}
+          detailsTarget={previewTarget}
+          eventTextTarget={eventTextTarget}
+          preview={preview}
+          busy={designerBusy}
+          setBusy={setDesignerBusy}
+          onClose={() => setDesignerOpen(false)}
+          onAdopt={onAdoptImage}
         />
       )}
 

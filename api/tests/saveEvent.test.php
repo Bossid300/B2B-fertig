@@ -67,7 +67,7 @@ class EventTestStatement
                 if (
                     $usage['entity_id'] === $params[':event_id']
                     && $usage['entity_type'] === 'event'
-                    && $usage['usage_role'] === 'banner'
+                    && $usage['usage_role'] === $params[':role']
                     && ($usage['deleted_at'] ?? null) === null
                     && ($keepUsageId === null || $usage['id'] !== $keepUsageId)
                 ) {
@@ -103,7 +103,7 @@ class EventTestStatement
                     && $usage['asset_id'] === $this->params[':asset_id']
                     && $usage['entity_id'] === $this->params[':event_id']
                     && $usage['entity_type'] === 'event'
-                    && $usage['usage_role'] === 'banner'
+                    && $usage['usage_role'] === $this->params[':role']
                     && ($usage['owner_id'] ?? null) === $this->params[':owner_id']
                     && ($usage['deleted_at'] ?? null) === null
                 ) {
@@ -124,7 +124,7 @@ function runEventSave($row, $request, $expectSuccess = true, $actor = 'owner', $
         "require_once __DIR__ . '/cors.php';" => '',
         "require_once __DIR__ . '/votingPhase.php';" => "require_once __DIR__ . '/../votingPhase.php';",
         "require_once __DIR__ . '/reservationAvailability.php';" => '',
-        'session_start();' => "\$_SESSION = ['profile_id' => \$actor];",
+        'session_start();' => "\$_SESSION = ['profile_id' => \$actor, 'auth_user_id' => \$actor ? 'auth' : null]; \$_SERVER['REQUEST_METHOD'] = 'POST'; \$_SERVER['CONTENT_TYPE'] = 'application/json';",
         "file_get_contents('php://input')" => '$testJson',
     ];
     foreach ($replacements as $search => $replacement) {
@@ -292,16 +292,17 @@ expectSame($stored['venue'], $written[':venue'], 'Unchanged venue must retain it
 expectSame(false, array_key_exists('updateOnly', $saved), 'Update flag must not be stored');
 
 $request['venue'] = 'Neue Location';
+$request['preserveImageFields'] = true;
 $request['promotionData'] = ['promoImage' => '', 'amenities' => ''];
 [$written, $saved] = runEventSave($row, $request);
 expectSame('Neue Location', $written[':venue'], 'Explicit venue changes must be saved');
-expectSame($request['promotionData'], $saved['promotionData'], 'Explicit promotion changes must replace old data');
+expectSame(['promoImage' => $promotion['promoImage'], 'amenities' => ''], $saved['promotionData'], 'Ordinary promotion changes must preserve the stored banner');
 
 $row['event_type'] = 'Clubshow';
 $request['type'] = 'Clubshow';
 unset($request['promotionData'], $request['updateOnly']);
 [, $saved] = runEventSave($row, $request);
-expectSame(false, array_key_exists('promotionData', $saved), 'Non-voting save behavior must stay unchanged');
+expectSame(['promoImage' => $promotion['promoImage']], $saved['promotionData'], 'Non-voting saves must preserve the stored banner');
 
 $row['event_type'] = 'voting';
 $stored['status'] = 'voting_live';
@@ -309,7 +310,7 @@ $stored['winnerCandidateId'] = 'artist';
 $stored['votingEndsAt'] = '2099-01-01T12:00:00Z';
 $row['event_json'] = json_encode($stored);
 $promotionRequest = [
-    'id' => 'EVT-1', 'type' => 'voting', 'updateOnly' => true, 'promotionOnly' => true,
+    'id' => 'EVT-1', 'type' => 'voting', 'updateOnly' => true, 'promotionOnly' => true, 'preserveImageFields' => true,
     'status' => 'draft', 'winnerCandidateId' => 'attacker',
     'votingEndsAt' => '2000-01-01T00:00:00Z',
     'promotionData' => ['promoImage' => 'new-banner', 'lineup' => 'Band'],
@@ -327,7 +328,7 @@ $row['event_json'] = json_encode($stored);
 expectSame('voting_live', $saved['status'], 'Promotion must preserve voting status');
 expectSame('artist', $saved['winnerCandidateId'], 'Promotion must preserve winner');
 expectSame($stored['votingEndsAt'], $saved['votingEndsAt'], 'Promotion must preserve deadline');
-expectSame('new-banner', $saved['promotionData']['promoImage'], 'Promotion must update banner');
+expectSame($promotion['promoImage'], $saved['promotionData']['promoImage'], 'Promotion must preserve banner');
 expectSame('Neuer Ort', $written[':venue'], 'Promotion must update venue');
 expectSame(true, isset($response['event']['promotionEditableUntil']), 'Response must include editing deadline');
 
@@ -354,12 +355,10 @@ $replacementUsages = [
 ];
 $replacementRequest = [
     'id' => 'EVT-1',
-    'type' => 'voting',
-    'status' => 'draft',
-    'updateOnly' => true,
-    'promotionOnly' => true,
-    'promotionData' => [
-        'promoImage' => '/api/media.php?event_banner=' . $newBannerId
+    'imageUpdate' => [
+        'role' => 'banner',
+        'url' => '/api/media.php?event_banner=' . $newBannerId,
+        'version' => 0
     ]
 ];
 [, $saved, , $usagesAfterReplacement] = runEventSave(
@@ -396,14 +395,10 @@ $ordinaryUsages = [
 ];
 $ordinaryRequest = [
     'id' => 'EVT-1',
-    'ownerId' => 'owner',
-    'type' => 'Clubshow',
-    'title' => 'Clubshow',
-    'event_date' => '2099-01-01',
-    'venue' => 'Club',
-    'updateOnly' => true,
-    'promotionData' => [
-        'promoImage' => '/api/media.php?event_banner=' . $newBannerId
+    'imageUpdate' => [
+        'role' => 'banner',
+        'url' => '/api/media.php?event_banner=' . $newBannerId,
+        'version' => 0
     ]
 ];
 [, $saved, , $ordinaryUsagesAfterReplacement] = runEventSave(
@@ -420,6 +415,154 @@ expectSame(
 );
 expectSame('deleted', $ordinaryUsagesAfterReplacement[0]['deleted_at'], 'Ordinary event banner replacement must retire the previous usage');
 expectSame(null, $ordinaryUsagesAfterReplacement[1]['deleted_at'] ?? null, 'Ordinary event banner replacement must retain the current usage');
+
+$flyerId = '33333333-3333-4333-8333-333333333333';
+$oldFlyerId = '44444444-4444-4444-8444-444444444444';
+$flyerStored = $ordinaryStored;
+$flyerStored['promotionData']['flyerImage'] = '/api/media.php?event_flyer=' . $oldFlyerId;
+$flyerStored['imageRevisions'] = ['banner' => 4, 'flyer' => 2];
+$flyerStored['crewIds'] = ['owner', 'crew'];
+$flyerRow = $ordinaryRow;
+$flyerRow['event_json'] = json_encode($flyerStored);
+$flyerUsages = [
+    ['id' => 'banner', 'asset_id' => $oldBannerId, 'entity_type' => 'event', 'entity_id' => 'EVT-1', 'usage_role' => 'banner', 'owner_id' => 'owner'],
+    ['id' => 'flyer-old', 'asset_id' => $oldFlyerId, 'entity_type' => 'event', 'entity_id' => 'EVT-1', 'usage_role' => 'flyer', 'owner_id' => 'owner'],
+    ['id' => 'flyer-new', 'asset_id' => $flyerId, 'entity_type' => 'event', 'entity_id' => 'EVT-1', 'usage_role' => 'flyer', 'owner_id' => 'owner'],
+];
+$flyerRequest = [
+    'id' => 'EVT-1',
+    'imageUpdate' => ['role' => 'flyer', 'url' => '/api/media.php?event_flyer=' . $flyerId, 'version' => 2],
+    'title' => 'Stale title',
+    'promotionData' => ['promoImage' => 'stale banner', 'lineup' => 'stale lineup']
+];
+[, $flyerSaved, $flyerResponse, $flyerUsagesAfter] = runEventSave($flyerRow, $flyerRequest, true, 'owner', $flyerUsages);
+$expectedFlyerEvent = $flyerStored;
+$expectedFlyerEvent['promotionData']['flyerImage'] = '/api/media.php?event_flyer=' . $flyerId;
+$expectedFlyerEvent['imageRevisions']['flyer'] = 3;
+expectSame($expectedFlyerEvent, $flyerSaved, 'Flyer update must modify only its field and its revision');
+expectSame(3, $flyerResponse['version'], 'Flyer update must return its new revision');
+expectSame(null, $flyerUsagesAfter[0]['deleted_at'] ?? null, 'Flyer replacement must not retire banner usage');
+expectSame('deleted', $flyerUsagesAfter[1]['deleted_at'], 'Flyer replacement must retire only the previous flyer usage');
+expectSame(null, $flyerUsagesAfter[2]['deleted_at'] ?? null, 'The new flyer usage must remain active');
+
+$newerRow = $flyerRow;
+$newerRow['event_json'] = json_encode($expectedFlyerEvent);
+[, $rejectedFlyer, $staleResponse, $unchangedUsages] = runEventSave($newerRow, $flyerRequest, false, 'owner', $flyerUsagesAfter);
+expectSame(false, $staleResponse['success'], 'A stale flyer revision must be rejected');
+expectSame(null, $rejectedFlyer, 'A stale flyer update must not write an event');
+expectSame($flyerUsagesAfter, $unchangedUsages, 'A stale flyer update must not alter media usages');
+[, $rejectedFlyer, $unauthorizedResponse] = runEventSave($flyerRow, $flyerRequest, false, 'other', $flyerUsages);
+expectSame(false, $unauthorizedResponse['success'], 'Another profile must not change the flyer');
+expectSame(null, $rejectedFlyer, 'An unauthorized flyer update must not write an event');
+[, $rejectedFlyer, $anonymousResponse] = runEventSave($flyerRow, $flyerRequest, false, null, $flyerUsages);
+expectSame(false, $anonymousResponse['success'], 'Anonymous flyer updates must be rejected');
+expectSame(null, $rejectedFlyer, 'Anonymous flyer updates must not write an event');
+$crossRoleRequest = [
+    'id' => 'EVT-1',
+    'imageUpdate' => ['role' => 'flyer', 'url' => '/api/media.php?event_banner=' . $oldBannerId, 'version' => 2]
+];
+[, $crossRoleSaved, $crossRoleResponse] = runEventSave($flyerRow, $crossRoleRequest, false, 'owner', $flyerUsages);
+expectSame(false, $crossRoleResponse['success'], 'A flyer must not depend on the banner media role');
+expectSame(null, $crossRoleSaved, 'A cross-role media URL must not alter the event');
+
+$ticketId = '55555555-5555-4555-8555-555555555555';
+$ticketStored = $expectedFlyerEvent;
+$ticketStored['promotionData']['ticketImage'] = 'old-ticket';
+$ticketStored['imageRevisions']['ticket'] = 1;
+$ticketRow = $ordinaryRow;
+$ticketRow['event_json'] = json_encode($ticketStored);
+$ticketUsages = array_merge($flyerUsagesAfter, [
+    ['id' => 'ticket-new', 'asset_id' => $ticketId, 'entity_type' => 'event', 'entity_id' => 'EVT-1', 'usage_role' => 'ticket', 'owner_id' => 'owner']
+]);
+$ticketRequest = [
+    'id' => 'EVT-1',
+    'imageUpdate' => ['role' => 'ticket', 'url' => '/api/media.php?event_ticket=' . $ticketId, 'version' => 1],
+    'promotionData' => ['promoImage' => 'stale banner', 'flyerImage' => 'stale flyer']
+];
+[, $ticketSaved, $ticketResponse, $ticketUsagesAfter] = runEventSave($ticketRow, $ticketRequest, true, 'owner', $ticketUsages);
+$expectedTicketEvent = $ticketStored;
+$expectedTicketEvent['promotionData']['ticketImage'] = '/api/media.php?event_ticket=' . $ticketId;
+$expectedTicketEvent['imageRevisions']['ticket'] = 2;
+expectSame($expectedTicketEvent, $ticketSaved, 'Ticket update must preserve banner, flyer and all other event data');
+expectSame(2, $ticketResponse['version'], 'Ticket update must return its own new revision');
+expectSame($ticketUsages, $ticketUsagesAfter, 'Ticket update must not alter banner or flyer usages');
+
+$newerTicketRow = $ticketRow;
+$newerTicketRow['event_json'] = json_encode($expectedTicketEvent);
+[, $staleTicket, $staleTicketResponse] = runEventSave($newerTicketRow, $ticketRequest, false, 'owner', $ticketUsages);
+expectSame(false, $staleTicketResponse['success'], 'A stale ticket revision must be rejected');
+expectSame(null, $staleTicket, 'A stale ticket update must not write an event');
+[, $otherTicket, $otherTicketResponse] = runEventSave($ticketRow, $ticketRequest, false, 'other', $ticketUsages);
+expectSame(false, $otherTicketResponse['success'], 'Only the organizer may change the ticket image');
+expectSame(null, $otherTicket, 'An unauthorized ticket update must not write an event');
+foreach (['banner', 'flyer'] as $otherRole) {
+    $wrongRoleRequest = [
+        'id' => 'EVT-1',
+        'imageUpdate' => ['role' => $otherRole, 'url' => '/api/media.php?event_ticket=' . $ticketId, 'version' => 0]
+    ];
+    [, $wrongRoleSaved, $wrongRoleResponse] = runEventSave($ticketRow, $wrongRoleRequest, false, 'owner', $ticketUsages);
+    expectSame(false, $wrongRoleResponse['success'], 'A ticket media URL must not be used for a different image role');
+    expectSame(null, $wrongRoleSaved, 'A cross-role update must not write an event');
+}
+$wrongTicketRequest = [
+    'id' => 'EVT-1',
+    'imageUpdate' => ['role' => 'ticket', 'url' => '/api/media.php?event_flyer=' . $flyerId, 'version' => 1]
+];
+[, $wrongTicketSaved, $wrongTicketResponse] = runEventSave($ticketRow, $wrongTicketRequest, false, 'owner', $ticketUsages);
+expectSame(false, $wrongTicketResponse['success'], 'A ticket cannot use a flyer media URL');
+expectSame(null, $wrongTicketSaved, 'A cross-role ticket update must not write an event');
+$ticketStaleSave = [
+    'id' => 'EVT-1', 'ownerId' => 'owner', 'type' => 'Clubshow', 'title' => 'Updated',
+    'preserveImageFields' => true,
+    'promotionData' => ['ticketImage' => 'stale ticket', 'lineup' => 'Updated lineup'],
+    'imageRevisions' => ['ticket' => 0]
+];
+[, $afterTicketStaleSave, $afterTicketStaleResponse] = runEventSave($newerTicketRow, $ticketStaleSave);
+expectSame($expectedTicketEvent['promotionData']['ticketImage'], $afterTicketStaleSave['promotionData']['ticketImage'], 'Ordinary saves must preserve the latest ticket image');
+expectSame($expectedTicketEvent['imageRevisions'], $afterTicketStaleSave['imageRevisions'], 'Ordinary saves must preserve all image revisions');
+expectSame($expectedTicketEvent['promotionData']['ticketImage'], $afterTicketStaleResponse['imageState']['promotionData']['ticketImage'], 'The response must include the current ticket image');
+
+$legacyRow = $ordinaryRow;
+$legacyRow['event_json'] = null;
+[, $legacySaved] = runEventSave($legacyRow, [
+    'id' => 'EVT-1',
+    'imageUpdate' => ['role' => 'flyer', 'url' => 'https://example.test/flyer.png', 'version' => 0]
+]);
+expectSame('https://example.test/flyer.png', $legacySaved['promotionData']['flyerImage'], 'An older event without JSON must support a flyer');
+expectSame(false, array_key_exists('promoImage', $legacySaved['promotionData']), 'An older event must not acquire an automatic banner or flyer copy');
+
+$malformedRow = $ordinaryRow;
+$malformedRow['event_json'] = '{invalid';
+[, $malformedSaved, $malformedResponse] = runEventSave($malformedRow, $flyerRequest, false);
+expectSame(false, $malformedResponse['success'], 'Malformed stored event data must fail closed');
+expectSame(null, $malformedSaved, 'Malformed stored event data must never be replaced');
+
+$staleSave = [
+    'id' => 'EVT-1', 'ownerId' => 'owner', 'type' => 'Clubshow', 'title' => 'Updated title',
+    'preserveImageFields' => true,
+    'promotionData' => ['promoImage' => 'stale banner', 'flyerImage' => 'stale flyer', 'lineup' => 'Updated lineup'],
+    'imageRevisions' => ['banner' => 0, 'flyer' => 0]
+];
+[, $ordinaryAfterStaleSave] = runEventSave($newerRow, $staleSave);
+expectSame($expectedFlyerEvent['promotionData']['promoImage'], $ordinaryAfterStaleSave['promotionData']['promoImage'], 'Ordinary stale save must preserve the newer banner');
+expectSame($expectedFlyerEvent['promotionData']['flyerImage'], $ordinaryAfterStaleSave['promotionData']['flyerImage'], 'Ordinary stale save must preserve the newer flyer');
+expectSame($expectedFlyerEvent['imageRevisions'], $ordinaryAfterStaleSave['imageRevisions'], 'Ordinary stale save must preserve image revisions');
+expectSame('Updated lineup', $ordinaryAfterStaleSave['promotionData']['lineup'], 'Other promotion changes must still be saved');
+$legacyStaleSave = $staleSave;
+unset($legacyStaleSave['preserveImageFields']);
+[, $legacyStaleSaved, $legacyStaleResponse] = runEventSave($newerRow, $legacyStaleSave, false);
+expectSame(false, $legacyStaleResponse['success'], 'Older clients must not report a changed image as saved');
+expectSame(null, $legacyStaleSaved, 'An older client must not overwrite newer event images');
+
+$votingStaleStored = $expectedFlyerEvent;
+$votingStaleStored['type'] = 'voting';
+$votingStaleStored['status'] = 'draft';
+$votingStaleRow = $row;
+$votingStaleRow['event_json'] = json_encode($votingStaleStored);
+[, $votingAfterStaleSave] = runEventSave($votingStaleRow, $promotionRequest);
+expectSame($expectedFlyerEvent['promotionData']['promoImage'], $votingAfterStaleSave['promotionData']['promoImage'], 'Voting promotion save must preserve the newer banner');
+expectSame($expectedFlyerEvent['promotionData']['flyerImage'], $votingAfterStaleSave['promotionData']['flyerImage'], 'Voting promotion save must preserve the newer flyer');
+expectSame($expectedFlyerEvent['imageRevisions'], $votingAfterStaleSave['imageRevisions'], 'Voting promotion save must preserve image revisions');
 
 $stored['status'] = 'finished';
 $row['event_json'] = json_encode($stored);

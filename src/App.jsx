@@ -1631,6 +1631,7 @@ useEffect(() => {
  
           {view === 'promotion' && isLoggedIn && (
             <EventPromotion
+              key={freshActiveEvent?.id}
               onBack={() => setView('planner')}
               progress={progressFromService}
               setProgress={setProgress}

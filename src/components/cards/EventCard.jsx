@@ -147,12 +147,12 @@ export default function EventCard({ event, onViewEvent }) {
       <div className={`h-[3px] w-full ${accentClasses.gradient}`} />
 
       {/* OBERES BANNER-BILD */}
-      <div className="h-28 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
+      <div className="h-40 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
         {event.slide1_url ? (
           <img
             src={event.slide1_url}
             alt={event.title || 'Event Banner'}
-            className="w-full h-full object-cover opacity-85 group-hover:scale-105 group-hover:opacity-100 transition-all duration-500"
+            className="absolute top-1/2 -translate-y-1/2 w-full h-auto opacity-85 group-hover:opacity-100 transition-all duration-500"
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-slate-900 to-slate-950" />

@@ -15,6 +15,13 @@ import { getTicketPriceRows, getTicketPricing } from './utils/ticketPrices.js';
 import { isValidReservationCapacity } from './utils/reservationCapacity.js';
 import { AmenitySelector } from './components/AmenityTags.jsx';
 import { geocodeAddress } from './services/geoService';
+import { uploadEventBanner, uploadEventFlyer, uploadEventTicket, discardUnusedEventBanner, discardUnusedEventFlyer, discardUnusedEventTicket } from './services/mediaService';
+
+const imageRoles = {
+  banner: { field: 'promoImage', upload: uploadEventBanner, discard: discardUnusedEventBanner },
+  flyer: { field: 'flyerImage', upload: uploadEventFlyer, discard: discardUnusedEventFlyer },
+  ticket: { field: 'ticketImage', upload: uploadEventTicket, discard: discardUnusedEventTicket }
+};
 
 export default function EventPromotion({
   onBack,
@@ -86,6 +93,12 @@ const [workspaceSaveError, setWorkspaceSaveError] = useState('');
 const workspaceSaveSequence = useRef(0);
 const votingPromotionQueue = useRef(Promise.resolve());
 const ordinaryPromotionQueue = useRef(Promise.resolve());
+const adoptingBanner = useRef(false);
+const [bannerStatusUnknown, setBannerStatusUnknown] = useState(false);
+const imageVersions = useRef({ banner: activeEvent?.imageRevisions?.banner ?? 0, flyer: activeEvent?.imageRevisions?.flyer ?? 0, ticket: activeEvent?.imageRevisions?.ticket ?? 0 });
+const imageQueues = useRef({ banner: Promise.resolve(), flyer: Promise.resolve(), ticket: Promise.resolve() });
+const imageTimers = useRef({});
+const pendingImageUrls = useRef({});
 const [savedAvailability, setSavedAvailability] = useState(null);
 const currentUserId = localStorage.getItem('gigsda_profile_id');
 const isOwner = Boolean(activeEvent?.ownerId) && String(activeEvent.ownerId) === String(currentUserId);
@@ -103,6 +116,10 @@ const [promotionDate, setPromotionDate] = useState(activeEvent?.date || activeEv
 const promotionDateRef = useRef(promotionDate);
 const promotionDateDirty = useRef(false);
 const promotionDateValid = /^\d{4}-\d{2}-\d{2}$/.test(promotionDate) && promotionDate >= '1000-01-01';
+
+useEffect(() => () => {
+  Object.values(imageTimers.current).forEach(clearTimeout);
+}, []);
 
 useEffect(() => {
   let timer;
@@ -167,7 +184,7 @@ useEffect(() => {
 
 useEffect(() => {
   if ((workspace || isVoting) && !canEditPromotion) return;
-  if (isVoting && !promotionDirty.current && !promotionDateDirty.current) return;
+  if (!promotionDirty.current && !promotionDateDirty.current) return;
   const timer = setTimeout(() => {
     handleSavePromotion();
   }, 1000);
@@ -222,6 +239,10 @@ useEffect(() => {
       promo.description || '',
     promoImage:
       promo.promoImage || '',
+    flyerImage:
+      promo.flyerImage || '',
+    ticketImage:
+      promo.ticketImage || '',
     ticketLink:
       promo.ticketLink || '',
     entryTime:
@@ -250,7 +271,9 @@ useEffect(() => {
 const handleSavePromotion = async () => {
 
   if (!activeEvent) return;
-  if (isVoting && !canEditPromotion) return;
+  if ((workspace || isVoting) && !canEditPromotion) return;
+  if (adoptingBanner.current) return;
+  const promotionToSave = promoData;
   if (!isVoting && !isValidReservationCapacity(promoData.ticketCapacity)) {
     setWorkspaceSaveError('Das Kontingent muss eine positive ganze Zahl sein.');
     return;
@@ -315,7 +338,7 @@ const handleSavePromotion = async () => {
         lat: addressChanged ? (geo?.lat ?? null) : (geo?.lat ?? event.lat),
         lng: addressChanged ? (geo?.lng ?? null) : (geo?.lng ?? event.lng),
 
-        promotionData: promoData
+        promotionData: promotionToSave
       };
 
     });
@@ -378,11 +401,7 @@ const handleSavePromotion = async () => {
         if (result.reservationAvailability) {
           setSavedAvailability({ eventId: String(activeEvent.id), availability: result.reservationAvailability });
         }
-        const savedEvent = result.reservationAvailability ? {
-          ...changedEvent,
-          promotionData: { ...changedEvent.promotionData, ticketStatus: result.reservationAvailability.status || '' },
-          reservationAvailability: result.reservationAvailability
-        } : changedEvent;
+        const savedEvent = result.event || changedEvent;
         onPromotionSaved?.(savedEvent);
       } catch (error) {
         if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
@@ -399,6 +418,95 @@ const handleSavePromotion = async () => {
     setSaveMessage(false);
   }, 3000);
 
+  return true;
+};
+
+const saveImageUrl = (role, url) => {
+  const save = imageQueues.current[role].then(async () => {
+    const result = await eventService.saveEventImage(activeEvent.id, role, url, imageVersions.current[role]);
+    imageVersions.current[role] = result.version;
+    if (result.event) onPromotionSaved?.(result.event);
+    if (result.cacheError) {
+      setBannerStatusUnknown(true);
+      setWorkspaceSaveError(result.cacheError);
+    }
+    return result;
+  });
+  imageQueues.current[role] = save.catch(() => {});
+  return save;
+};
+
+const handleImageUrlChange = (role, url) => {
+  const field = imageRoles[role]?.field;
+  if (!field) throw new Error('Ungültige Eventbild-Rolle.');
+  setPromoDataState((current) => ({ ...current, [field]: url }));
+  pendingImageUrls.current[role] = url;
+  clearTimeout(imageTimers.current[role]);
+  imageTimers.current[role] = setTimeout(() => {
+    delete pendingImageUrls.current[role];
+    saveImageUrl(role, url).catch((error) => {
+      console.error('Eventbild konnte nicht gespeichert werden.', error);
+      setBannerStatusUnknown(true);
+      setWorkspaceSaveError(`${error.message} Bitte lade das Event neu.`);
+    });
+  }, 1000);
+};
+
+const handleAdoptImage = async (file, role) => {
+  if (adoptingBanner.current || !canEditPromotion || bannerStatusUnknown) throw new Error('Das Eventbild kann derzeit nicht übernommen werden.');
+  const imageRole = imageRoles[role];
+  if (!imageRole) throw new Error('Ungültige Eventbild-Rolle.');
+  const pendingUrl = pendingImageUrls.current[role];
+  clearTimeout(imageTimers.current[role]);
+  delete pendingImageUrls.current[role];
+  adoptingBanner.current = true;
+  promotionRevision.current += 1;
+  let asset;
+  let saved = false;
+  let statusUnknown = false;
+  const { field, upload, discard } = imageRole;
+  try {
+    asset = await upload(file, activeEvent.id);
+    if (!asset?.id || asset.media_type !== 'image' ||
+        asset[`${role}_url`] !== `/api/media.php?event_${role}=${encodeURIComponent(asset.id)}`) {
+      throw new Error('Der Server hat keine gültige Eventbild-URL zurückgegeben.');
+    }
+    await saveImageUrl(role, asset[`${role}_url`]);
+    saved = true;
+    setPromoDataState((current) => ({ ...current, [field]: asset[`${role}_url`] }));
+  } catch (error) {
+    if (asset?.id) {
+      let cleanup;
+      try {
+        cleanup = await discard(asset.id, activeEvent.id);
+      } catch (cleanupError) {
+        console.error('Nicht übernommenes Banner konnte nicht bereinigt werden.', cleanupError);
+        statusUnknown = true;
+        setBannerStatusUnknown(true);
+        setWorkspaceSaveError('Der Bildstatus ist unklar. Bitte lade das Event neu, bevor du die Promotion weiter bearbeitest.');
+        throw new Error(`${error.message} Der Bildstatus ist unklar. Bitte lade das Event neu: ${cleanupError.message}`, { cause: cleanupError });
+      }
+      if (cleanup.in_use) {
+        saved = true;
+        setBannerStatusUnknown(true);
+        setPromoDataState((current) => ({ ...current, [field]: asset[`${role}_url`] }));
+        setWorkspaceSaveError('Das Bild wurde bereits zugeordnet. Bitte lade das Event neu und prüfe das Ergebnis.');
+        throw new Error('Das Bild wurde bereits zugeordnet. Bitte lade das Event neu und prüfe das Ergebnis.', { cause: error });
+      }
+    }
+    if (pendingUrl !== undefined && !statusUnknown && !saved) {
+      handleImageUrlChange(role, pendingUrl);
+    }
+    throw error;
+  } finally {
+    adoptingBanner.current = statusUnknown;
+    if (!saved && !statusUnknown && (promotionDirty.current || promotionDateDirty.current)) {
+      handleSavePromotion().catch((error) => {
+        console.error('Ausstehende Promotion konnte nicht gespeichert werden.', error);
+        setWorkspaceSaveError('Ausstehende Promotion-Änderungen konnten nicht gespeichert werden.');
+      });
+    }
+  }
 };
 
 const ownerLead =
@@ -450,7 +558,7 @@ if (workspace) {
       promoData={promoData}
       setPromoData={setPromoData}
       isOwner={Boolean(activeEvent?.ownerId) && String(activeEvent.ownerId) === currentUserId}
-      canEdit={canEditPromotion}
+      canEdit={canEditPromotion && !bannerStatusUnknown}
       promotionRestriction={promotionEnded
         ? 'Die Promotion kann nach dem Eventende nicht mehr bearbeitet werden.'
         : promotionDateUnavailable
@@ -464,6 +572,8 @@ if (workspace) {
       onPromotionDateChange={handlePromotionDateChange}
       checkTarget={promotionCheckTarget}
       previewTarget={promotionPreviewTarget}
+      onImageUrlChange={handleImageUrlChange}
+      onAdoptImage={handleAdoptImage}
     />
   );
 }
@@ -986,7 +1096,7 @@ return (
         type="text"
         placeholder="https://..."
         value={promoData.ticketLink}
-        readOnly={!canEditPromotion}
+        readOnly={!canEditPromotion || bannerStatusUnknown}
         onChange={(e) =>
             setPromoData({
             ...promoData,
@@ -1003,6 +1113,7 @@ return (
             text-white
         "
         />
+        {workspaceSaveError && <p role="alert" className="text-sm text-rose-400">{workspaceSaveError}</p>}
 
   </div>
 
@@ -1232,12 +1343,7 @@ Local Heroes`}
     placeholder="https://..."
     value={promoData.promoImage}
     readOnly={!canEditPromotion}
-    onChange={(e) =>
-        setPromoData({
-        ...promoData,
-        promoImage: e.target.value
-        })
-    }
+    onChange={(e) => handleImageUrlChange('banner', e.target.value)}
     className="
         w-full
         bg-slate-950
@@ -1541,7 +1647,7 @@ Local Heroes`}
 
         {canEditPromotion && (
         <button
-        onClick={handleSavePromotion}
+        onClick={() => handleSavePromotion()}
           type="button"
           className="
             h-11

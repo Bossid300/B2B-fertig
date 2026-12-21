@@ -117,7 +117,7 @@ export default function ProfileCard({
       <div className={`h-[3px] w-full ${style.bar}`} />
 
       {/* BANNER-BILD */}
-      <div className="h-28 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
+      <div className="h-40 w-full relative overflow-hidden bg-slate-900 border-b border-slate-800/80">
         <img
           src={activeBannerSrc}
           alt={displayName}
@@ -126,10 +126,10 @@ export default function ProfileCard({
             e.currentTarget.dataset.fallbackLogo = "1";
             e.currentTarget.src = "/logos/gigsda-logo-1.svg";
           }}
-          className={`w-full h-full group-hover:scale-105 transition-all duration-500 ${
+          className={`w-full transition-all duration-500 ${
             isPlaceholder
-              ? "object-contain p-3 opacity-35 saturate-50"
-              : "object-cover opacity-85 group-hover:opacity-100"
+              ? "h-full object-contain p-3 opacity-35 saturate-50 group-hover:scale-105"
+              : "absolute top-1/2 -translate-y-1/2 h-auto opacity-85 group-hover:opacity-100"
           }`}
         />
 
