@@ -23,6 +23,22 @@ const imageRoles = {
   ticket: { field: 'ticketImage', upload: uploadEventTicket, discard: discardUnusedEventTicket }
 };
 
+function getPromotionAddress(event, workspace) {
+  const promo = event?.promotionData || {};
+  const venueParts = workspace ? (event?.venue || '').split(',').map(part => part.trim()) : [];
+  const postalAddress = venueParts.length >= 2
+    ? venueParts[venueParts.length - 1].match(/^(\d{4,5})\s+(.+)$/)
+    : null;
+
+  return {
+    venueName: promo.venueName || event?.venueName ||
+      (workspace ? (postalAddress ? venueParts[0] : event?.venue) : '') || '',
+    street: promo.street || event?.street || (postalAddress && venueParts.length >= 3 ? venueParts[1] : '') || '',
+    zip: promo.zip || event?.zip || postalAddress?.[1] || '',
+    city: promo.city || event?.city || postalAddress?.[2] || '',
+  };
+}
+
 export default function EventPromotion({
   onBack,
   progress,
@@ -82,6 +98,13 @@ const [promoData, setPromoDataState] = useState(
     is_demo: false
   }
 );
+const [previewDistanceLocation, setPreviewDistanceLocation] = useState(() => {
+  const savedAddress = getPromotionAddress(activeEvent, workspace);
+  return workspace
+    ? [savedAddress.venueName, savedAddress.street, [savedAddress.zip, savedAddress.city].filter(Boolean).join(' ')]
+      .filter(Boolean).join(', ')
+    : activeEvent?.venue || activeEvent?.city || activeEvent?.location || '';
+});
 const promotionDirty = useRef(false);
 const promotionRevision = useRef(0);
 const setPromoData = (value) => {
@@ -197,11 +220,6 @@ useEffect(() => {
   const promo =
     activeEvent?.promotionData || {};
 
-  const venueParts = workspace ? (activeEvent?.venue || '').split(',').map(part => part.trim()) : [];
-  const postalAddress = venueParts.length >= 2
-    ? venueParts[venueParts.length - 1].match(/^(\d{4,5})\s+(.+)$/)
-    : null;
-
     setPromoDataState({
     ...promo,
     title:
@@ -213,26 +231,7 @@ useEffect(() => {
       activeEvent?.category ||
       activeEvent?.type ||
       '',
-    venueName:
-      promo.venueName ||
-      activeEvent?.venueName ||
-      (workspace ? (postalAddress ? venueParts[0] : activeEvent?.venue) : '') ||
-      '',
-    street:
-      promo.street ||
-      activeEvent?.street ||
-      (postalAddress && venueParts.length >= 3 ? venueParts[1] : '') ||
-      '',
-    zip:
-      promo.zip ||
-      activeEvent?.zip ||
-      postalAddress?.[1] ||
-      '',
-    city:
-      promo.city ||
-      activeEvent?.city ||
-      postalAddress?.[2] ||
-      '',      
+    ...getPromotionAddress(activeEvent, workspace),
     shortDescription:
       promo.shortDescription || '',
     description:
@@ -285,23 +284,17 @@ const handleSavePromotion = async () => {
     eventService.getEvents();
 
 
-    const address = [
-        promoData.street,
-        promoData.zip,
-        promoData.city
-    ]
-    .filter(Boolean)
-    .join(' ');
-
-    const previousAddress = [
-      activeEvent?.promotionData?.street ?? activeEvent?.street,
-      activeEvent?.promotionData?.zip ?? activeEvent?.zip,
-      activeEvent?.promotionData?.city ?? activeEvent?.city
-    ].filter(Boolean).join(' ');
-    const addressChanged = isVoting && address !== previousAddress;
+    const savedEvent = events.find(event => event.id === activeEvent.id) || activeEvent;
+    const previousAddress = getPromotionAddress(savedEvent, workspace);
+    const addressFields = ['street', 'zip', 'city'];
+    const normalizeAddressPart = value => String(value ?? '').trim();
+    const address = addressFields.map(field => normalizeAddressPart(promoData[field])).filter(Boolean).join(' ');
+    const addressChanged = addressFields.some(field =>
+      normalizeAddressPart(promoData[field]) !== normalizeAddressPart(previousAddress[field])
+    );
     let geo;
     try {
-      geo = address && (!isVoting || addressChanged) ? await geocodeAddress(address) : null;
+      geo = address && addressChanged ? await geocodeAddress(address) : null;
     } catch (error) {
       if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current) return;
       console.error('Promotion: Adresse konnte nicht aufgelöst werden.', error);
@@ -335,8 +328,8 @@ const handleSavePromotion = async () => {
         .filter(workspace ? value => String(value).trim() : Boolean)
         .join(', '),
 
-        lat: addressChanged ? (geo?.lat ?? null) : (geo?.lat ?? event.lat),
-        lng: addressChanged ? (geo?.lng ?? null) : (geo?.lng ?? event.lng),
+        lat: addressChanged ? (geo?.lat ?? null) : event.lat,
+        lng: addressChanged ? (geo?.lng ?? null) : event.lng,
 
         promotionData: promotionToSave
       };
@@ -372,6 +365,7 @@ const handleSavePromotion = async () => {
         setWorkspaceSaveError(addressChanged && address && !geo
           ? 'Adresse gespeichert, aber die Kartenposition konnte nicht ermittelt werden.'
           : '');
+        if (addressChanged) setPreviewDistanceLocation(address);
         promotionDirty.current = false;
         if (savePromotionDate && promotionDateRef.current === promotionDate) {
           promotionDateDirty.current = false;
@@ -393,7 +387,10 @@ const handleSavePromotion = async () => {
         const result = await save;
         if (saveSequence !== workspaceSaveSequence.current || saveRevision !== promotionRevision.current || !result) return;
         if (!result.success) throw new Error(result.error?.message || result.error || 'Die Promotion konnte nicht gespeichert werden.');
-        setWorkspaceSaveError(result.cacheError || '');
+        setWorkspaceSaveError(result.cacheError || (addressChanged && address && !geo
+          ? 'Adresse gespeichert, aber die Kartenposition konnte nicht ermittelt werden.'
+          : ''));
+        if (addressChanged) setPreviewDistanceLocation(address);
         promotionDirty.current = false;
         if (savePromotionDate && promotionDateRef.current === promotionDate) {
           promotionDateDirty.current = false;
@@ -570,6 +567,7 @@ if (workspace) {
       promotionDate={promotionDate}
       promotionDateValid={promotionDateValid}
       onPromotionDateChange={handlePromotionDateChange}
+      distanceLocation={previewDistanceLocation}
       checkTarget={promotionCheckTarget}
       previewTarget={promotionPreviewTarget}
       onImageUrlChange={handleImageUrlChange}
@@ -1464,6 +1462,7 @@ Local Heroes`}
       ">
         {/* Hier kommt eure bestehende Suchkarte rein */}
         <EventCard
+          distanceLocation={previewDistanceLocation}
           event={{
             ...activeEvent,
             promotionData: promoData,

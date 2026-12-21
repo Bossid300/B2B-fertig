@@ -3,7 +3,8 @@ import { Search, MapPin, Star, Briefcase, Calendar, ChevronRight, X, Sparkles, F
 import FavoritenCard from './components/cards/FavoritenCard';
 
 import { eventService } from './services/eventService';
-import { distanceKm, geocodeAddress } from './services/geoService';
+import { distanceKm } from './services/geoService';
+import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import SearchMap from './components/maps/SearchMap';
 
 import { getPublicProfiles, saveCrewRequest, getFavorites, deleteFavorite } from './services/apiService';
@@ -18,7 +19,7 @@ export default function CrewFavoritenListe({ onNavigate }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [searchRadius, setSearchRadius] = useState(500);
   const [baseLocation, setBaseLocation] = useState('Braunau');
-  const [baseCoordinates, setBaseCoordinates] = useState(null);
+  const baseCoordinates = useBaseCoordinates(baseLocation);
   const [genreFilter, setGenreFilter] = useState('');
   const [formationFilter, setFormationFilter] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState('');
@@ -27,22 +28,6 @@ export default function CrewFavoritenListe({ onNavigate }) {
 
   // SYSTEM-ROLES FÜR DIE GEWERKE-FILTER MATRIX
   const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Veranstalter', 'Techniker', 'Logistik', 'Security', 'Design'];
-
-  useEffect(() => {
-    const loadBaseCoordinates = async () => {
-      if (!baseLocation?.trim()) return;
-      try {
-        const geo =
-          await geocodeAddress(
-            baseLocation
-          );
-        setBaseCoordinates(geo);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    loadBaseCoordinates();
-  }, [baseLocation]);
 
   // 📡 SAUBERE PROD-LEITUNG: Lädt nur echte, vom User gewählte Favoriten
   useEffect(() => {

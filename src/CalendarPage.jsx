@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { eventService } from './services/eventService';
 import { freeSpotService } from './services/freeSpotService';
 import { getProfiles, saveCrewRequest } from './services/apiService';
-import { geocodeAddress, distanceKm } from './services/geoService';
+import { distanceKm } from './services/geoService';
+import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import { privateCalendarService } from './services/privateCalendarService';
 import { sameDay, dateKey, parseEventDate, getCalendarMonthCounts } from './calendarDates';
 import { CalendarHeader, CalendarFilters } from './CalendarHeader';
@@ -197,25 +198,7 @@ export default function CalendarPage({
 
   const [searchRadius, setSearchRadius] = useState(50);
   const [baseLocation, setBaseLocation] = useState('Braunau');
-  const [baseCoordinates, setBaseCoordinates] = useState(null);
-
-
-  useEffect(() => {
-    const loadBaseCoordinates = async () => {
-      if (!baseLocation?.trim()) return;
-
-      try {
-        const geo =
-          await geocodeAddress(baseLocation);
-
-        setBaseCoordinates(geo);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-
-    loadBaseCoordinates();
-  }, [baseLocation]);
+  const baseCoordinates = useBaseCoordinates(baseLocation);
 
 
   const calendarDays = useMemo(

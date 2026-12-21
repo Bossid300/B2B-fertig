@@ -50,6 +50,7 @@ export default function PromotionTab({
   promotionDate,
   promotionDateValid,
   onPromotionDateChange,
+  distanceLocation,
   checkTarget,
   previewTarget,
   onImageUrlChange,
@@ -153,7 +154,11 @@ export default function PromotionTab({
   const preview = (
     <section className="workspace-promotion__panel workspace-promotion__preview" aria-labelledby="promotion-preview-heading">
       <h2 id="promotion-preview-heading">Live-Vorschau</h2>
-      <EventCard event={cardEvent} onViewEvent={setSelectedPromoEvent} />
+      <EventCard
+        event={cardEvent}
+        distanceLocation={distanceLocation}
+        onViewEvent={setSelectedPromoEvent}
+      />
       <EventImageActions
         banner={banner}
         flyer={promoData.flyerImage}

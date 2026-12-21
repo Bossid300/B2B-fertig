@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Search, MapPin, Star, Briefcase, Calendar, ChevronRight, X, Sparkles, Filter, ShieldCheck, Heart, User, Clock, ArrowRight, List, Map } from 'lucide-react';
 import EventCard from './components/cards/EventCard';
 import { eventService } from './services/eventService';
-import { distanceKm, geocodeAddress } from './services/geoService';
+import { distanceKm } from './services/geoService';
+import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import { getProfilesDb } from './services/apiService';
 import { matchesGuestEventCategory } from './guestEventFilters.js';
 import SearchMap from './components/maps/SearchMap';
@@ -69,24 +70,7 @@ useEffect(() => {
   const [selectedCategory, setSelectedCategory] = useState('Alle');
   const [searchRadius, setSearchRadius] = useState(500); // 📡 Live-Suchumkreis
   const [baseLocation, setBaseLocation] = useState('Braunau');
-  const [baseCoordinates, setBaseCoordinates] = useState(null);
-
-
-  useEffect(() => {
-    const loadBaseCoordinates = async () => {
-      if (!baseLocation?.trim()) return;
-      try {
-        const geo =
-          await geocodeAddress(
-            baseLocation
-          );
-        setBaseCoordinates(geo);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    loadBaseCoordinates();
-  }, [baseLocation]);
+  const baseCoordinates = useBaseCoordinates(baseLocation);
 
 
   useEffect(() => {

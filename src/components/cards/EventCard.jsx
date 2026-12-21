@@ -20,14 +20,14 @@ function getCoordinates(address) {
   return geocodeCache.get(key);
 }
 
-export default function EventCard({ event, onViewEvent }) {
+export default function EventCard({ event, onViewEvent, distanceLocation }) {
   const [distance, setDistance] = useState(null);
 
   const eventLocation =
-    event?.city ||
+    distanceLocation ?? (event?.city ||
     event?.venue ||
     event?.location ||
-    '';
+    '');
   const eventLat = event?.lat;
   const eventLng = event?.lng;
   const distanceKey =

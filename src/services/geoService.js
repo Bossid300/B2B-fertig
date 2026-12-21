@@ -3,31 +3,42 @@ const API_BASE =
     ? 'https://gigsda.com/api'
     : '/api';
 
-export async function geocodeAddress(
-  address
-) {
+const pendingGeocodes = new Map();
 
-  const response = await fetch(
-    `${API_BASE}/geocode.php?address=${encodeURIComponent(address)}`
-  );
-
-  const data =
-    await response.json();
-
-  if (
-    !data.results ||
-    !data.results.length
-  ) {
-    return null;
+export function geocodeAddress(address) {
+  const key = address.trim().toLowerCase();
+  if (pendingGeocodes.has(key)) {
+    return pendingGeocodes.get(key);
   }
 
-  const location =
-    data.results[0].geometry.location;
+  const request = (async () => {
+    const response = await fetch(
+      `${API_BASE}/geocode.php?address=${encodeURIComponent(address)}`
+    );
 
-  return {
-    lat: location.lat,
-    lng: location.lng
-  };
+    if (response.status === 429 || response.status === 503) {
+      const error = new Error(
+        response.status === 429
+          ? 'Zu viele Standortanfragen. Bitte versuche es später erneut.'
+          : 'Die Standortsuche ist vorübergehend nicht verfügbar.'
+      );
+      error.status = response.status;
+      throw error;
+    }
+
+    const data = await response.json();
+    if (!data.results || !data.results.length) {
+      return null;
+    }
+
+    const location = data.results[0].geometry.location;
+    return { lat: location.lat, lng: location.lng };
+  })().finally(() => {
+    pendingGeocodes.delete(key);
+  });
+
+  pendingGeocodes.set(key, request);
+  return request;
 }
 
 export function distanceKm(

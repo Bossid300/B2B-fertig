@@ -4,7 +4,8 @@ import ProfileCard from './components/cards/ProfileCard';
 import { getPublicProfiles } from './services/apiService';
 import { saveCrewRequest } from './services/apiService';
 import { eventService } from './services/eventService';
-import { distanceKm, geocodeAddress } from './services/geoService';
+import { distanceKm } from './services/geoService';
+import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import SearchMap from './components/maps/SearchMap';
 
 import PortfolioRouter from './components/portfolio/PortfolioRouter';
@@ -36,7 +37,7 @@ export default function SearchExplorer({
   const [activeRequestUser, setActiveRequestUser] = useState(null); // Sichert das Anfrage-Popup!
   const [requestText, setRequestText] = useState(''); // Speichert euren eingetippten Text
   const [baseLocation, setBaseLocation] = useState(initialLocation);
-  const [baseCoordinates, setBaseCoordinates] = useState(null);
+  const baseCoordinates = useBaseCoordinates(baseLocation);
   const [genreFilter, setGenreFilter] = useState('');
   const [formationFilter, setFormationFilter] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState('');
@@ -62,25 +63,6 @@ export default function SearchExplorer({
   const [showProjectSelect, setShowProjectSelect] = useState(false);
   const [currentProfileData, setCurrentProfileData] = useState(null);
   const isLoggedIn = localStorage.getItem('gigsda_logged_in') === 'true';
-
-  useEffect(() => {
-    const loadBaseCoordinates = async () => {
-      if (!baseLocation?.trim()) return;
-      try {
-        const geo =
-          await geocodeAddress(
-            baseLocation
-          );
-        setBaseCoordinates(
-          geo
-        );
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    loadBaseCoordinates();
-  }, [baseLocation]);
-
 
   useEffect(() => {
     try {

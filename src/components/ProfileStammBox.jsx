@@ -197,13 +197,18 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
         delete profilePatch.avatarMediaId;
         delete profilePatch.avatarMediaUrl;
 
-        const geo =
-          await geocodeAddress(
-            `${formData.street || ''} ${formData.plz || ''} ${formData.city || ''}`
-          );
-        if (geo) {
-          profilePatch.lat = geo.lat;
-          profilePatch.lng = geo.lng;
+        const addressFields = ['street', 'plz', 'city'];
+        const normalizeAddressPart = value => String(value ?? '').trim();
+        const addressChanged = addressFields.some(field =>
+          normalizeAddressPart(formData[field]) !== normalizeAddressPart(profile?.[field])
+        );
+        let addressNotFound = false;
+        if (addressChanged) {
+          const address = addressFields.map(field => normalizeAddressPart(formData[field])).filter(Boolean).join(' ');
+          const geo = address ? await geocodeAddress(address) : null;
+          addressNotFound = Boolean(address && !geo);
+          profilePatch.lat = geo?.lat ?? null;
+          profilePatch.lng = geo?.lng ?? null;
         }
 
         const result = await saveProfile({
@@ -219,9 +224,9 @@ export default function ProfileStammBox({ currentProfileId, isOwner }) {
           ...profilePatch,
           id: profileId
         });
-        alert(
-          "Stammdaten & Sichtbarkeiten erfolgreich eingeregelt! 💾"
-        );
+        alert(addressNotFound
+          ? 'Stammdaten gespeichert, aber die Kartenposition konnte nicht ermittelt werden.'
+          : "Stammdaten & Sichtbarkeiten erfolgreich eingeregelt! 💾");
         setIsEditing(false);
       } catch (e) {
         console.error(
