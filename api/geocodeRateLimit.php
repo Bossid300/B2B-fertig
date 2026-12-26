@@ -63,8 +63,7 @@ function geocodeRateLimit($directory, $ip, $now = null)
         } else {
             $stored = json_decode($contents, true);
             if (!is_array($stored) || ($stored['version'] ?? null) !== 1 ||
-                !isset($stored['requests']) || !is_array($stored['requests']) ||
-                count($stored['requests']) > 100) {
+                !isset($stored['requests']) || !is_array($stored['requests'])) {
                 throw new RuntimeException('Geocoding rate limiter unavailable.');
             }
             $records = $stored['requests'];
@@ -79,11 +78,11 @@ function geocodeRateLimit($directory, $ip, $now = null)
                 !is_string($record['client']) || !preg_match('/\A[0-9a-f]{64}\z/D', $record['client'])) {
                 throw new RuntimeException('Geocoding rate limiter unavailable.');
             }
-            if ($record['time'] <= $now - 86400) {
+            if ($record['time'] <= $now - 60) {
                 continue;
             }
             $active[] = $record;
-            if ($record['client'] === $client && $record['time'] > $now - 60) {
+            if ($record['client'] === $client) {
                 $clientTimes[] = $record['time'];
             }
         }
@@ -92,24 +91,21 @@ function geocodeRateLimit($directory, $ip, $now = null)
         if (count($clientTimes) >= 10) {
             $retryAfter = max($retryAfter, min($clientTimes) + 60 - $now);
         }
-        if (count($active) >= 100) {
-            $times = array_column($active, 'time');
-            $retryAfter = max($retryAfter, min($times) + 86400 - $now);
-        }
-
         if ($retryAfter > 0) {
             $result = ['allowed' => false, 'retry_after' => $retryAfter];
         } else {
             $active[] = ['time' => $now, 'client' => $client];
-            $encoded = json_encode(['version' => 1, 'requests' => $active]);
-            if ($encoded === false || !@rewind($handle) || !@ftruncate($handle, 0) ||
-                @fwrite($handle, $encoded) !== strlen($encoded) || !@fflush($handle)) {
-                throw new RuntimeException('Geocoding rate limiter unavailable.');
-            }
-            if (function_exists('fsync') && !@fsync($handle)) {
-                throw new RuntimeException('Geocoding rate limiter unavailable.');
-            }
             $result = ['allowed' => true, 'retry_after' => 0];
+        }
+
+        $encoded = json_encode(['version' => 1, 'requests' => $active]);
+        if ($encoded === false || strlen($encoded) > 65536 ||
+            !@rewind($handle) || !@ftruncate($handle, 0) ||
+            @fwrite($handle, $encoded) !== strlen($encoded) || !@fflush($handle)) {
+            throw new RuntimeException('Geocoding rate limiter unavailable.');
+        }
+        if (function_exists('fsync') && !@fsync($handle)) {
+            throw new RuntimeException('Geocoding rate limiter unavailable.');
         }
     } finally {
         $unlocked = !$locked || @flock($handle, LOCK_UN);

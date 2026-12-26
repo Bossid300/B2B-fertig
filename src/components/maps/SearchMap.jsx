@@ -3,6 +3,16 @@ import GoogleMapsConsent from './GoogleMapsConsent';
 
 let googleMapsApiPromise;
 
+function hasValidCenter(center) {
+  const { lat, lng } = center || {};
+  const isNumeric = (value) => (
+    (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
+    Number.isFinite(Number(value))
+  );
+  return isNumeric(lat) && isNumeric(lng) &&
+    Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
+}
+
 function loadGoogleMapsApi() {
   if (typeof window.google?.maps?.Map === 'function') {
     return Promise.resolve();
@@ -178,7 +188,7 @@ function LoadedSearchMap({ users, center, radius, onUserSelect }) {
   }, [apiReady, users, onUserSelect]);
 
   useEffect(() => {
-    if (!mapInstance.current || !center?.lat || !center?.lng) {
+    if (!mapInstance.current || !hasValidCenter(center)) {
       return;
     }
 
@@ -189,11 +199,19 @@ function LoadedSearchMap({ users, center, radius, onUserSelect }) {
   }, [apiReady, center]);
 
   useEffect(() => {
-    if (!mapInstance.current || !center?.lat || !center?.lng || !Number.isFinite(radius)) {
+    if (!mapInstance.current) {
       return;
     }
 
     const map = mapInstance.current;
+    if (!hasValidCenter(center) || !Number.isFinite(radius)) {
+      if (radiusCircleRef.current) {
+        radiusCircleRef.current.setMap(null);
+        radiusCircleRef.current = null;
+      }
+      return;
+    }
+
     const circleRadius = Math.max(0, radius) * 1000;
 
     if (circleRadius === 0) {

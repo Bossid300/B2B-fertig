@@ -9,7 +9,7 @@ import VotingDetailPage from './pages/voting/VotingDetailPage';
 import VotingDashboardPage from './pages/voting/VotingDashboardPage';
 
 export function CreateFreeSpotModal({
-  isGuest, currentProfileType, showFreeSpotForm, editingFreeSpot, currentProfileId,
+  isGuest, currentProfileType, showFreeSpotForm, editingFreeSpot, currentProfileId, initialDate,
   setShowFreeSpotForm, setEditingFreeSpot, setFreeSpots, setSelectedDate, setCurrentMonth,
   setActiveFilter,
 }) {
@@ -41,14 +41,13 @@ export function CreateFreeSpotModal({
                   relative
                   w-full
                   max-w-3xl
-                  max-h-[92vh]
-                  overflow-y-auto
                 "
                 onClick={(e) => e.stopPropagation()}
               >
                 <CreateFreeSpotForm
                   editSpot={editingFreeSpot}
                   currentProfileId={currentProfileId}
+                  initialDate={initialDate}
 
                   onCancel={() => {
                     setShowFreeSpotForm(false);
@@ -61,8 +60,6 @@ export function CreateFreeSpotModal({
                     const result = editingFreeSpot
                       ? await freeSpotService.updateFreeSpot(freeSpot)
                       : await freeSpotService.saveFreeSpot(freeSpot);
-
-                    console.log('FREE SPOT DB SAVE ✅', result);
 
                     // Free Spots direkt neu aus DB laden
                     const updatedFreeSpots =
@@ -116,7 +113,7 @@ export function CalendarModals({
   selectedFreeSpot, setSelectedFreeSpot, activeFreeSpotRequest, setActiveFreeSpotRequest,
   isSendingFreeSpotRequest, handleFreeSpotRequest, getFreeSpotOwner, freeSpotRequestNote,
   setFreeSpotRequestNote, freeSpotRequestError, setFreeSpotRequestError, selectedEvent, setSelectedEvent, setView,
-  portfolioProfileId, setPortfolioProfileId, currentProfileId, currentProfile, setEditingFreeSpot,
+  portfolioProfileId, setPortfolioProfileId, currentProfileId, currentProfile, initialVotingDate, setEditingFreeSpot,
   selectedVotingId, setSelectedVotingId,
   showVotingForm, setShowVotingForm, onVotingPublished, onVotingCancelled, onVotingClosed,
   showVotingOverview, setShowVotingOverview,
@@ -456,12 +453,13 @@ export function CalendarModals({
             role="dialog"
             aria-modal="true"
             aria-label={editingVoting ? 'Voting bearbeiten' : 'Voting erstellen'}
-            className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-emerald-500/30 bg-[#030816] shadow-2xl"
+            className="w-full max-w-4xl"
             onClick={(event) => event.stopPropagation()}
           >
             <VotingCreatePage
               profileId={currentProfileId}
               draft={editingVoting}
+              initialDate={initialVotingDate}
               isModal
               onBack={() => {
                 setShowVotingForm(false);

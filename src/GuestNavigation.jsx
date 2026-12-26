@@ -70,6 +70,7 @@ export default function GuestNavigation({ setView, activeView }) {
             PREISE
           </button>
 */}
+
           <button
             onClick={() => handleNavClick('features')}
             className={`${desktopBase} ${activeView === 'features' ? activeClass : inactiveClass}`}

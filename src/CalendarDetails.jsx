@@ -12,6 +12,7 @@ import FreeSpotCard from './components/cards/FreeSpotCard';
 import EventCard from './components/cards/EventCard';
 import VotingCard from './components/cards/VotingCard';
 import PrivateCalendarPanel from './components/PrivateCalendarPanel';
+import { PRIVATE_TYPES } from './services/privateCalendarService';
 import { dateKey, sameDay } from './calendarDates';
 
 function getCardEvent(event) {
@@ -166,7 +167,8 @@ export default function CalendarDetails({
           {/* INHALTSBEREICH */}
           <div className="p-4">
             {activeFilter === 'private' ? (
-              privateData?.profileId !== currentProfileId || privateData?.status === 'loading' ? (
+              <>
+              {privateData?.profileId !== currentProfileId || privateData?.status === 'loading' ? (
                 <div
                   role="status"
                   className="py-10 text-center text-xs font-mono text-cyan-400 animate-pulse"
@@ -224,7 +226,30 @@ export default function CalendarDetails({
                     onChange={updatePrivateEntry}
                   />
                 </div>
-              )
+              )}
+              <div aria-label="Legende für den privaten Kalender" className="mt-5 border-t border-slate-800/80 pt-4">
+                <div className="mb-2.5 text-[10px] font-mono uppercase tracking-widest text-slate-500">
+                  Legende
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400">
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-purple-400" />
+                    Privater Status
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-amber-400" />
+                    Eigenes Event / Crew
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm bg-fuchsia-400" />
+                    Eigener Free Spot
+                  </span>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Privater Status: {Object.values(PRIVATE_TYPES).map(({ icon, label }) => `${icon} ${label}`).join(' · ')}
+                </p>
+              </div>
+              </>
             ) : (
               <>
                 {/* EVENTS DES AUSGEWÄHLTEN TAGES */}

@@ -121,6 +121,8 @@ export default function ProfileCard({
         <img
           src={activeBannerSrc}
           alt={displayName}
+          loading="lazy"
+          decoding="async"
           onError={(e) => {
             e.currentTarget.onerror = null;
             e.currentTarget.dataset.fallbackLogo = "1";
@@ -161,6 +163,8 @@ export default function ProfileCard({
                 <img
                   src={avatarSrc}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   onError={(event) => {
                     event.currentTarget.onerror = null;
                     setFailedAvatarSrc(avatarSrc);

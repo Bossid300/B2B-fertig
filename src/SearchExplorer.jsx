@@ -7,6 +7,7 @@ import { eventService } from './services/eventService';
 import { distanceKm } from './services/geoService';
 import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import SearchMap from './components/maps/SearchMap';
+import ProgressiveCardGrid from './components/ProgressiveCardGrid';
 
 import PortfolioRouter from './components/portfolio/PortfolioRouter';
 
@@ -37,7 +38,14 @@ export default function SearchExplorer({
   const [activeRequestUser, setActiveRequestUser] = useState(null); // Sichert das Anfrage-Popup!
   const [requestText, setRequestText] = useState(''); // Speichert euren eingetippten Text
   const [baseLocation, setBaseLocation] = useState(initialLocation);
-  const baseCoordinates = useBaseCoordinates(baseLocation);
+  const [locationError, setLocationError] = useState('');
+  const [locationRetry, setLocationRetry] = useState(0);
+  const [coordinateLocation, setCoordinateLocation] = useState('');
+  const baseCoordinates = useBaseCoordinates(baseLocation, {
+    retryToken: locationRetry,
+    onError: setLocationError,
+    onResolved: setCoordinateLocation,
+  });
   const [genreFilter, setGenreFilter] = useState('');
   const [formationFilter, setFormationFilter] = useState('');
   const [eventTypeFilter, setEventTypeFilter] = useState('');
@@ -67,13 +75,8 @@ export default function SearchExplorer({
   useEffect(() => {
     try {
       const savedEvents = eventService.getEvents();
-console.log(
-  'SEARCH EVENTS',
-  savedEvents.map(e => ({
-    id: e.id,
-    title: e.title || e.name
-  }))
-);
+
+      
       const currentProfileId =
         currentProfileData?.id ||
         localStorage.getItem('gigsda_profile_id');
@@ -386,7 +389,7 @@ const ROLES_LIST = ['Alle', 'Künstler', 'Caterer', 'Verleiher', 'Location', 'Ve
 
 
 return (
-  <div className="max-w-6xl mx-auto p-6 bg-slate-950 border border-slate-900 rounded-3xl font-mono text-white shadow-2xl relative space-y-6">
+  <div className="max-w-6xl mx-auto p-6 bg-slate-950/75 border border-slate-900 rounded-3xl font-mono text-white shadow-2xl relative space-y-6">
 
 {/* BANNER HEADER (NEUER GIGSDA-STYLE) */}
       <div className="relative overflow-hidden rounded-3xl border border-purple-500/30 bg-slate-950/90 p-6 sm:p-8 md:p-10 shadow-2xl">
@@ -546,7 +549,10 @@ return (
             type="text"
             placeholder="z.B. Braunau, Linz..."
             value={baseLocation}
-            onChange={(e) => setBaseLocation(e.target.value)}
+            onChange={(e) => {
+              setBaseLocation(e.target.value);
+              setLocationError('');
+            }}
             className="
             w-full bg-slate-900/60 border border-slate-800 
             focus:border-cyan-500/50 rounded-xl px-4 py-2.5 
@@ -554,6 +560,18 @@ return (
             placeholder:text-slate-600
             "
           />
+          {locationError && (
+            <p role="alert" className="mt-2 text-xs text-amber-300">
+              {locationError}{' '}
+              <button
+                type="button"
+                onClick={() => setLocationRetry((previous) => previous + 1)}
+                className="underline"
+              >
+                Erneut versuchen
+              </button>
+            </p>
+          )}
         </div>
 
         {/* 3. Genre */}
@@ -651,10 +669,20 @@ return (
 
       {/* 💳 VISITENKARTEN-GRID / KARTEN-ANSICHT */}
       {viewMode === 'list' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredUsers.length > 0 ? (
-            filteredUsers.map((user, index) => (
-
+        <ProgressiveCardGrid
+          key={JSON.stringify([
+            searchTerm,
+            selectedRole,
+            genreFilter,
+            formationFilter,
+            eventTypeFilter,
+            baseLocation,
+            searchRadius,
+            profileView,
+          ])}
+          items={filteredUsers}
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          renderItem={(user, index) => (
             <ProfileCard
               key={`${user.id || 'user'}-${index}`}
               user={user}
@@ -671,22 +699,22 @@ return (
                 );
               }}
             />
-
-            ))
-          ) : (
+          )}
+          emptyState={
             <div className="col-span-full bg-slate-900/10 border border-dashed border-slate-900 rounded-2xl p-12 text-center text-sm text-slate-600 font-mono">
               // KEINE PASSENDEN B2B-PARTNER GEFUNDEN 🧹
             </div>
-          )}
-        </div>
-
-        ) : (
+          }
+        />
+      ) : (
 
           <>
             <div className="relative">
               <SearchMap
                 users={filteredUsers}
-                center={baseCoordinates}
+                center={!locationError && coordinateLocation === baseLocation?.trim().toLowerCase()
+                  ? baseCoordinates
+                  : null}
                 radius={searchRadius}
                 onUserSelect={setSelectedUser}
               />

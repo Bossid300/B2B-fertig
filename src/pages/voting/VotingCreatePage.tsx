@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, Info, Save, Send } from 'lucide-react';
+import { Info, Save, Send } from 'lucide-react';
 import { dateKey } from '../../calendarDates';
 import GermanDateTimeField from '../../components/GermanDateTimeField';
 import SpotHeader from '../../components/voting/SpotHeader';
 import VotingProgress from '../../components/voting/VotingProgress';
 import { createEventId } from '../../services/eventId';
+import { geocodeAddress } from '../../services/geoService';
+import { loadProfileVenue } from '../../services/profileVenue';
 import {
   publishVoting,
   saveVoting,
@@ -20,11 +22,15 @@ type VotingCreatePageProps = {
   isModal?: boolean;
   isWorkspace?: boolean;
   backLabel?: string;
+  initialDate?: string;
 };
 
 type VotingFormValues = {
   title: string;
   venueName: string;
+  street: string;
+  zip: string;
+  city: string;
   eventDate: string;
   startTime: string;
   applicationEndsAtDate: string;
@@ -55,6 +61,9 @@ function deadlineEdits(edited: boolean): Record<DeadlineField, boolean> {
 const initialFormValues: VotingFormValues = {
   title: '',
   venueName: '',
+  street: '',
+  zip: '',
+  city: '',
   eventDate: '',
   startTime: '',
   applicationEndsAtDate: '',
@@ -67,7 +76,9 @@ const initialFormValues: VotingFormValues = {
 };
 
 const inputClassName =
-  'mt-2 w-full rounded-xl border border-slate-700 bg-[#030816] px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20';
+  'mt-1.5 w-full rounded-xl border border-white/10 bg-slate-900/90 px-3.5 py-2.5 font-sans text-sm font-normal normal-case tracking-normal text-white placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none transition';
+
+const labelClassName = 'text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1.5 block';
 
 function getLocalDateTime(date: string, time: string) {
   if (!date || !time) return null;
@@ -98,6 +109,9 @@ function getDraftFormValues(draft: VotingRecord): VotingFormValues {
   return {
     title: draft.title || '',
     venueName: draft.venueName || draft.venue || '',
+    street: draft.street || '',
+    zip: draft.zip || '',
+    city: draft.city || '',
     eventDate: draft.eventDate || draft.event_date || '',
     startTime: draft.startTime || '',
     applicationEndsAtDate: draft.applicationEndsAtDate || applicationDeadline.date,
@@ -107,6 +121,15 @@ function getDraftFormValues(draft: VotingRecord): VotingFormValues {
     description: draft.description || '',
     genre: draft.genre || '',
     capacity: String(draft.capacity || ''),
+  };
+}
+
+function getInitialValues(draft: VotingRecord | null, initialDate: string): VotingFormValues {
+  if (draft) return getDraftFormValues(draft);
+  if (!initialDate) return initialFormValues;
+  return {
+    ...updateVotingDates(initialFormValues, 'eventDate', initialDate, deadlineEdits(false), new Date()),
+    startTime: '20:00',
   };
 }
 
@@ -189,11 +212,16 @@ export default function VotingCreatePage({
   isModal = false,
   isWorkspace = false,
   backLabel = 'Zur Übersicht',
+  initialDate = '',
 }: VotingCreatePageProps) {
-  const [values, setValues] = useState(initialFormValues);
+  const [values, setValues] = useState<VotingFormValues>(() => getInitialValues(draft, initialDate));
   const editedDeadlines = useRef(deadlineEdits(Boolean(draft)));
+  const editedVenueFields = useRef(new Set<keyof VotingFormValues>());
+  const [profileError, setProfileError] = useState('');
   const [errors, setErrors] = useState<VotingFormErrors>({});
   const [preview, setPreview] = useState<Spot | null>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const previousPreview = useRef<Spot | null>(null);
   const [savedDraftId, setSavedDraftId] = useState<string | null>(
     draft?.id ? String(draft.id) : null,
   );
@@ -207,8 +235,16 @@ export default function VotingCreatePage({
   const [saveMessage, setSaveMessage] = useState('');
 
   useEffect(() => {
+    if (isModal && preview && !previousPreview.current && preview !== draft) {
+      previewRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    previousPreview.current = preview;
+  }, [preview, draft, isModal]);
+
+  useEffect(() => {
     editedDeadlines.current = deadlineEdits(Boolean(draft));
-    setValues(draft ? getDraftFormValues(draft) : initialFormValues);
+    editedVenueFields.current.clear();
+    setValues(getInitialValues(draft, initialDate));
     setErrors({});
     setPreview(draft);
     setSavedDraftId(draft?.id ? String(draft.id) : null);
@@ -216,9 +252,43 @@ export default function VotingCreatePage({
     setSavedStatus(draft?.status || 'draft');
     setSaveError('');
     setSaveMessage('');
-  }, [draft]);
+    setProfileError('');
+  }, [draft, initialDate]);
+
+  useEffect(() => {
+    if (draft || !profileId) return undefined;
+    let cancelled = false;
+    const loadVenue = async () => {
+      try {
+        const venue = await loadProfileVenue(profileId);
+        if (cancelled) return;
+        const defaults = {
+          venueName: venue.venueName,
+          street: venue.street,
+          zip: venue.zip,
+          city: venue.city,
+        };
+        setPreview(null);
+        setValues((current) => {
+          const next = { ...current };
+          for (const field of ['venueName', 'street', 'zip', 'city'] as const) {
+            if (!editedVenueFields.current.has(field)) next[field] = defaults[field];
+          }
+          return next;
+        });
+      } catch (error) {
+        console.error('Votingformular: Profildaten konnten nicht geladen werden.', error);
+        if (!cancelled) setProfileError('Die Profildaten konnten nicht geladen werden. Bitte gib Location und Adresse selbst ein.');
+      }
+    };
+    loadVenue();
+    return () => { cancelled = true; };
+  }, [draft, profileId, initialDate]);
 
   function updateField(field: keyof VotingFormValues, value: string) {
+    if (field === 'venueName' || field === 'street' || field === 'zip' || field === 'city') {
+      editedVenueFields.current.add(field);
+    }
     if (
       field === 'applicationEndsAtDate' || field === 'applicationEndsAtTime' ||
       field === 'votingEndsAtDate' || field === 'votingEndsAtTime'
@@ -278,6 +348,9 @@ export default function VotingCreatePage({
       title: values.title.trim(),
       description: values.description.trim(),
       venueName: values.venueName.trim(),
+      street: values.street.trim(),
+      zip: values.zip.trim(),
+      city: values.city.trim(),
       genre: values.genre,
       capacity: Number(values.capacity),
       eventDate: values.eventDate,
@@ -290,11 +363,27 @@ export default function VotingCreatePage({
     });
   }
 
-  function createVotingRecord(status: VotingStatus): VotingRecord | null {
+  async function createVotingRecord(status: VotingStatus): Promise<VotingRecord | null> {
     if (!preview || !profileId) return null;
     const now = Date.now();
+    const { street, zip, city, ...votingPreview } = preview;
+    const address = { street: street || '', zip: zip || '', city: city || '' };
+    const addressChanged = !draft || address.street !== (draft.street || '') ||
+      address.zip !== (draft.zip || '') || address.city !== (draft.city || '');
+    let coordinates = null;
+    if (addressChanged) {
+      const candidates = [
+        [address.street, [address.zip, address.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        [address.zip, address.city].filter(Boolean).join(' '),
+        address.city,
+      ].filter(Boolean);
+      for (const candidate of candidates) {
+        coordinates = await geocodeAddress(candidate);
+        if (coordinates) break;
+      }
+    }
     return {
-      ...preview,
+      ...votingPreview,
       id: savedDraftId || preview.id,
       ownerId: String(profileId),
       owner_id: String(profileId),
@@ -304,6 +393,10 @@ export default function VotingCreatePage({
       ...(!draft || preview.venueName !== (draft.venueName || draft.venue || '')
         ? { venue: preview.venueName }
         : {}),
+      ...(!draft || address.street !== (draft.street || '') ? { street: address.street } : {}),
+      ...(!draft || address.zip !== (draft.zip || '') ? { zip: address.zip } : {}),
+      ...(!draft || address.city !== (draft.city || '') ? { city: address.city } : {}),
+      ...(addressChanged ? { lat: coordinates?.lat ?? null, lng: coordinates?.lng ?? null } : {}),
       event_date: preview.eventDate,
       applicationEndsAtDate: values.applicationEndsAtDate,
       applicationEndsAtTime: values.applicationEndsAtTime,
@@ -327,7 +420,7 @@ export default function VotingCreatePage({
     setSaveMessage('');
 
     try {
-      const votingToSave = createVotingRecord(savedStatus);
+      const votingToSave = await createVotingRecord(savedStatus);
       if (!votingToSave) return;
       await saveVoting(votingToSave, Boolean(savedDraftId));
       setSavedDraftId(votingToSave.id);
@@ -363,15 +456,12 @@ export default function VotingCreatePage({
     setSaveMessage('');
 
     try {
-      let eventId = savedDraftId;
-      if (!eventId) {
-        const draftToPublish = createVotingRecord('draft');
-        if (!draftToPublish) return;
-        await saveVoting(draftToPublish, false);
-        eventId = draftToPublish.id;
-        setSavedDraftId(eventId);
-        setCreatedAt(draftToPublish.createdAt);
-      }
+      const draftToPublish = await createVotingRecord('draft');
+      if (!draftToPublish) return;
+      await saveVoting(draftToPublish, Boolean(savedDraftId));
+      const eventId = draftToPublish.id;
+      setSavedDraftId(eventId);
+      setCreatedAt(draftToPublish.createdAt);
 
       await publishVoting(eventId);
       setSavedStatus('application_open');
@@ -392,50 +482,49 @@ export default function VotingCreatePage({
   }
 
   return (
-    <div className={isWorkspace ? 'p-4 text-white sm:p-6' : `${isModal ? '' : 'min-h-screen'} bg-[#030816] px-4 py-8 text-white sm:px-6 lg:py-12`}>
-      <main className={isWorkspace ? '' : 'mx-auto max-w-4xl'}>
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-400 transition hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {backLabel}
-        </button>
-
-        <header className="mb-8">
-          {!isWorkspace && <p className="mb-2 text-xs font-bold uppercase tracking-[0.25em] text-cyan-400">
-            GIGSDA · Für Veranstalter
-          </p>}
-          <h1 tabIndex={isWorkspace ? -1 : undefined} className={isWorkspace ? 'text-xl font-black tracking-tight' : 'text-3xl font-black tracking-tight sm:text-4xl'}>
+    <div className={isModal ? 'text-white' : `${isWorkspace ? '' : 'min-h-screen'} bg-[#030816] px-4 py-8 text-white sm:px-6 lg:py-12`}>
+      <main className={`relative mx-auto flex max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-950/95 shadow-2xl backdrop-blur-xl ${isModal ? 'max-h-[90vh]' : ''}`}>
+        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
+        <header className="relative flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-5 sm:px-6">
+          <div>
+          <p className="mb-1 text-xs font-mono font-semibold uppercase tracking-widest text-emerald-400">
+            // GIGSDA VOTING
+          </p>
+          <h1 tabIndex={isWorkspace ? -1 : undefined} className="text-2xl font-black tracking-tight">
             {savedDraftId
               ? savedStatus === 'draft'
                 ? 'Voting-Entwurf bearbeiten'
                 : 'Veröffentlichtes Voting bearbeiten'
               : 'Neues Voting erstellen'}
           </h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-400 sm:text-base">
+          <p className="mt-1 max-w-2xl text-sm text-slate-400">
             Lege die Eventdaten und Fristen fest. Speichere das Voting als privaten Entwurf;
             es wird dadurch nicht veröffentlicht.
           </p>
+          </div>
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={isModal ? 'Schließen' : backLabel}
+            className="shrink-0 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 font-mono text-xs text-slate-400 transition hover:border-white/20 hover:text-white"
+          >
+            ✕ {isModal ? 'Schließen' : backLabel}
+          </button>
         </header>
 
         <form
           noValidate
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-slate-800 bg-[#07101f] p-5 sm:p-7"
+          className="relative flex min-h-0 flex-col"
         >
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-sm text-slate-300">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
-            <p>
-              Die Bewerbungsfrist muss in der Zukunft liegen. Das Voting endet danach,
-              aber noch vor dem Event. Wähle das Eventdatum, um Vorschläge für die
-              Fristen zu erhalten.
-            </p>
+          <div className={`min-h-0 space-y-4 p-5 sm:px-6 ${isModal ? 'overflow-y-auto' : ''}`}>
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
+            <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-emerald-400">01 // Was (Event-Details)</h2>
           </div>
-
-          <div className="grid gap-5 sm:grid-cols-2">
-            <label className="block text-sm font-semibold text-slate-200 sm:col-span-2">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className={labelClassName}>
               Titel
               <input
                 className={inputClassName}
@@ -451,23 +540,7 @@ export default function VotingCreatePage({
               <FieldError id="title-error" message={errors.title} />
             </label>
 
-            <label className="block text-sm font-semibold text-slate-200">
-              Venue / Location
-              <input
-                className={inputClassName}
-                type="text"
-                maxLength={100}
-                value={values.venueName}
-                onChange={(event) => updateField('venueName', event.target.value)}
-                aria-invalid={Boolean(errors.venueName)}
-                aria-describedby={errors.venueName ? 'venue-error' : undefined}
-                placeholder="z. B. Club Neon"
-                required
-              />
-              <FieldError id="venue-error" message={errors.venueName} />
-            </label>
-
-            <label className="block text-sm font-semibold text-slate-200">
+            <label className={labelClassName}>
               Genre / Kategorie
               <select
                 className={inputClassName}
@@ -490,55 +563,7 @@ export default function VotingCreatePage({
               <FieldError id="genre-error" message={errors.genre} />
             </label>
 
-            <div className="sm:col-span-2">
-              <GermanDateTimeField
-                id="application-deadline"
-                dateLabel="Bewerbungs-Ende · Datum"
-                timeLabel="Bewerbungs-Ende · Uhrzeit"
-                dateValue={values.applicationEndsAtDate}
-                timeValue={values.applicationEndsAtTime}
-                onDateChange={(value) => updateField('applicationEndsAtDate', value)}
-                onTimeChange={(value) => updateField('applicationEndsAtTime', value)}
-                minDate={today}
-                dateError={errors.applicationEndsAtDate}
-                timeError={errors.applicationEndsAtTime}
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <GermanDateTimeField
-                id="voting-deadline"
-                dateLabel="Voting-Ende · Datum"
-                timeLabel="Voting-Ende · Uhrzeit"
-                dateValue={values.votingEndsAtDate}
-                timeValue={values.votingEndsAtTime}
-                onDateChange={(value) => updateField('votingEndsAtDate', value)}
-                onTimeChange={(value) => updateField('votingEndsAtTime', value)}
-                minDate={votingMinDate}
-                dateError={errors.votingEndsAtDate}
-                timeError={errors.votingEndsAtTime}
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <GermanDateTimeField
-                id="event"
-                dateLabel="Event-Start · Datum"
-                timeLabel="Startzeit / Einlass"
-                dateValue={values.eventDate}
-                timeValue={values.startTime}
-                onDateChange={(value) => updateField('eventDate', value)}
-                onTimeChange={(value) => updateField('startTime', value)}
-                minDate={eventMinDate}
-                dateError={errors.eventDate}
-                timeError={errors.startTime}
-              />
-              <p className="mt-2 text-xs text-slate-500">
-                Die Startzeit wird für die vollständige Event-Vorschau benötigt.
-              </p>
-            </div>
-
-            <label className="block text-sm font-semibold text-slate-200 sm:col-span-2">
+            <label className={labelClassName}>
               Kapazität
               <input
                 className={inputClassName}
@@ -556,7 +581,7 @@ export default function VotingCreatePage({
               <FieldError id="capacity-error" message={errors.capacity} />
             </label>
 
-            <label className="block text-sm font-semibold text-slate-200 sm:col-span-2">
+            <label className={`${labelClassName} sm:col-span-2`}>
               Beschreibung
               <textarea
                 className={`${inputClassName} min-h-32 resize-y`}
@@ -574,23 +599,127 @@ export default function VotingCreatePage({
               <FieldError id="description-error" message={errors.description} />
             </label>
           </div>
+          </section>
 
-          <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-6">
-            <p className="text-xs text-slate-500">
-              Die Vorschau speichert noch nichts. Speichere das Voting als Entwurf oder veröffentliche es direkt.
-            </p>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07101f]"
-            >
-              <Eye className="h-4 w-4" />
-              Vorschau erstellen
-            </button>
-          </div>
-        </form>
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.6)]" />
+              <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-purple-400">02 // Wo (Location &amp; Adresse)</h2>
+            </div>
+            {profileError && <p role="alert" className="text-sm text-amber-300">{profileError}</p>}
+            <div className="grid gap-4 sm:grid-cols-2">
+            <label className={labelClassName}>
+              Venue / Location
+              <input
+                className={inputClassName}
+                type="text"
+                maxLength={100}
+                value={values.venueName}
+                onChange={(event) => updateField('venueName', event.target.value)}
+                aria-invalid={Boolean(errors.venueName)}
+                aria-describedby={errors.venueName ? 'venue-error' : undefined}
+                placeholder="z. B. Club Neon"
+                required
+              />
+              <FieldError id="venue-error" message={errors.venueName} />
+            </label>
+            <label className={labelClassName}>
+              Straße &amp; Hausnummer
+              <input
+                className={inputClassName}
+                type="text"
+                value={values.street}
+                onChange={(event) => updateField('street', event.target.value)}
+                autoComplete="street-address"
+              />
+            </label>
+
+            <label className={labelClassName}>
+              PLZ
+              <input
+                className={inputClassName}
+                type="text"
+                value={values.zip}
+                onChange={(event) => updateField('zip', event.target.value)}
+                autoComplete="postal-code"
+              />
+            </label>
+
+            <label className={labelClassName}>
+              Ort
+              <input
+                className={inputClassName}
+                type="text"
+                value={values.city}
+                onChange={(event) => updateField('city', event.target.value)}
+                autoComplete="address-level2"
+              />
+            </label>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4 [&_label]:mb-1.5 [&_label]:block [&_label]:font-mono [&_label]:text-[11px] [&_label]:font-normal [&_label]:uppercase [&_label]:tracking-wider [&_label]:text-slate-400 [&_input[type=text]]:!mt-0 [&_input[type=text]]:!border-white/10 [&_input[type=text]]:!bg-slate-900/90 [&_input[type=text]]:!px-3.5 [&_input[type=text]]:!py-2.5 [&_input[type=text]]:!pr-12 [&_input[type=text]]:font-normal [&_input[type=text]]:placeholder:!text-slate-500 [&_input[type=text]]:focus:!border-cyan-400/60 [&_input[type=text]]:focus:!ring-0">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
+              <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-amber-400">03 // Wann (Terminierung)</h2>
+            </div>
+            <div className="flex items-start gap-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-sm text-slate-300">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+              <p>Die Bewerbungsfrist muss in der Zukunft liegen. Das Voting endet danach, aber noch vor dem Event. Wähle das Eventdatum, um Vorschläge für die Fristen zu erhalten.</p>
+            </div>
+
+            <div>
+              <GermanDateTimeField
+                id="application-deadline"
+                dateLabel="Bewerbungs-Ende · Datum"
+                timeLabel="Bewerbungs-Ende · Uhrzeit"
+                dateValue={values.applicationEndsAtDate}
+                timeValue={values.applicationEndsAtTime}
+                onDateChange={(value) => updateField('applicationEndsAtDate', value)}
+                onTimeChange={(value) => updateField('applicationEndsAtTime', value)}
+                minDate={today}
+                dateError={errors.applicationEndsAtDate}
+                timeError={errors.applicationEndsAtTime}
+              />
+            </div>
+
+            <div>
+              <GermanDateTimeField
+                id="voting-deadline"
+                dateLabel="Voting-Ende · Datum"
+                timeLabel="Voting-Ende · Uhrzeit"
+                dateValue={values.votingEndsAtDate}
+                timeValue={values.votingEndsAtTime}
+                onDateChange={(value) => updateField('votingEndsAtDate', value)}
+                onTimeChange={(value) => updateField('votingEndsAtTime', value)}
+                minDate={votingMinDate}
+                dateError={errors.votingEndsAtDate}
+                timeError={errors.votingEndsAtTime}
+              />
+            </div>
+
+            <div>
+              <GermanDateTimeField
+                id="event"
+                dateLabel="Event-Start · Datum"
+                timeLabel="Startzeit / Einlass"
+                dateValue={values.eventDate}
+                timeValue={values.startTime}
+                onDateChange={(value) => updateField('eventDate', value)}
+                onTimeChange={(value) => updateField('startTime', value)}
+                minDate={eventMinDate}
+                dateError={errors.eventDate}
+                timeError={errors.startTime}
+              />
+              <p className="mt-2 text-xs text-slate-500">
+                Die Startzeit wird für die vollständige Event-Vorschau benötigt.
+              </p>
+            </div>
+
+          </section>
 
         {preview && (
-          <section className="mt-8 space-y-4" aria-labelledby="voting-preview-title">
+          <section ref={previewRef} className="mt-8 space-y-4" aria-labelledby="voting-preview-title">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">
                 {savedStatus === 'application_open'
@@ -664,6 +793,19 @@ export default function VotingCreatePage({
             </div>
           </section>
         )}
+          <p className="text-xs text-slate-500">
+            Die Vorschau speichert noch nichts. Speichere das Voting als Entwurf oder veröffentliche es direkt.
+          </p>
+          </div>
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-white/10 p-5 sm:flex-row sm:px-6">
+            <button type="button" onClick={onBack} className="h-12 rounded-xl border border-white/10 bg-slate-900/80 px-5 text-sm font-semibold text-slate-300 transition hover:border-white/20 hover:text-white sm:w-1/3">
+              Abbrechen
+            </button>
+            <button type="submit" className="h-12 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 sm:flex-1">
+              Vorschau erstellen
+            </button>
+          </div>
+        </form>
       </main>
     </div>
   );

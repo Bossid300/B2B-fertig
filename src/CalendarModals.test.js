@@ -15,6 +15,9 @@ let CalendarGrid;
 let PortfolioActionBar;
 let CreateFreeSpotForm;
 let CalendarFilters;
+let CalendarHeader;
+let CreateEventForm;
+let VotingCreatePage;
 
 before(async () => {
   globalThis.window = { location: { hostname: 'example.com' } };
@@ -26,7 +29,9 @@ before(async () => {
   ({ default: VotingCandidateCard } = await server.ssrLoadModule('/src/components/voting/VotingCandidateCard.tsx'));
   ({ default: CalendarDetails } = await server.ssrLoadModule('/src/CalendarDetails.jsx'));
   ({ default: CalendarGrid } = await server.ssrLoadModule('/src/CalendarGrid.jsx'));
-  ({ CalendarFilters } = await server.ssrLoadModule('/src/CalendarHeader.jsx'));
+  ({ CalendarFilters, CalendarHeader } = await server.ssrLoadModule('/src/CalendarHeader.jsx'));
+  ({ default: CreateEventForm } = await server.ssrLoadModule('/src/CreateEventForm.jsx'));
+  ({ default: VotingCreatePage } = await server.ssrLoadModule('/src/pages/voting/VotingCreatePage.tsx'));
   ({ default: PortfolioActionBar } = await server.ssrLoadModule('/src/components/portfolio/shared/PortfolioActionBar.jsx'));
   ({ default: CreateFreeSpotForm } = await server.ssrLoadModule('/src/components/CreateFreeSpotForm.jsx'));
 });
@@ -172,6 +177,53 @@ test('guest calendar grid shows event titles within the selected 50 km radius', 
   doesNotMatch(markup, /Fernkonzert/);
 });
 
+test('calendar header shows owner images and initials underneath each category', () => {
+  const markup = renderToStaticMarkup(React.createElement(CalendarHeader, {
+    monthCounts: { events: 1, freeSpots: 1, votings: 0, privateEntries: 0 },
+    monthAvatars: {
+      events: [{ id: 'owner-1', name: 'Venue', avatarUrl: '/avatar.png' }],
+      freeSpots: [{ id: 'owner-2', name: 'Band', avatarUrl: '' }],
+      votings: [],
+    },
+    privateStatus: 'ready',
+  }));
+  match(markup, /aria-label="Venue"[\s\S]*?VE[\s\S]*?src="\/avatar.png"/);
+  match(markup, /aria-label="Band"[\s\S]*?BA/);
+});
+
+test('private calendar legend explains the colors of all private entries', () => {
+  const date = new Date(2026, 11, 17);
+  const props = {
+    currentMonth: date, calendarDays: [{ date, currentMonth: true }],
+    selectedDate: date, today: date, activeFilter: 'private', isGuest: false,
+    privateEntries: [{ date: '2026-12-17', type: 'vacation' }],
+    privateEvents: [{ id: 'event-1', event_date: '2026-12-17', title: 'Konzert' }],
+    privateFreeSpots: [{ id: 'spot-1', spot_date: '2026-12-17', title: 'Spot' }],
+    events: [], freeSpots: [],
+  };
+  const grid = renderToStaticMarkup(React.createElement(CalendarGrid, props));
+  match(grid, /border-purple-400/);
+  match(grid, /border-amber-400/);
+  match(grid, /border-fuchsia-400/);
+  doesNotMatch(grid, /Legende für den privaten Kalender/);
+
+  const details = {
+    isGuest: false, activeFilter: 'private', currentProfileId: 'owner-1',
+    privateData: { profileId: 'owner-1', status: 'ready' },
+    selectedDate: date, today: date, selectedDateLabel: '17. Dezember',
+    selectedPrivateEvents: props.privateEvents, selectedPrivateFreeSpots: props.privateFreeSpots,
+    selectedPrivateEntry: props.privateEntries[0], selectedDayEvents: [], selectedDayFreeSpots: [],
+  };
+  const markup = renderToStaticMarkup(React.createElement(CalendarDetails, details));
+  match(markup, /bg-purple-400[^"]*"[^>]*><\/span>Privater Status/);
+  match(markup, /bg-amber-400[^"]*"[^>]*><\/span>Eigenes Event \/ Crew/);
+  match(markup, /bg-fuchsia-400[^"]*"[^>]*><\/span>Eigener Free Spot/);
+  match(markup, /Geschlossen.*Privat.*Nicht verfügbar.*Urlaub/);
+  match(markup, /Privaten Eintrag bearbeiten[\s\S]*Legende für den privaten Kalender/);
+  const otherFilter = renderToStaticMarkup(React.createElement(CalendarDetails, { ...details, activeFilter: 'all' }));
+  doesNotMatch(otherFilter, /Legende für den privaten Kalender/);
+});
+
 test('calendar keeps the voting overview available during workspace migration', () => {
   const tree = CalendarFilters({
     isGuest: false, currentProfileType: 'Veranstalter',
@@ -197,6 +249,31 @@ test('calendar hides the voting overview from guests but keeps the events filter
   strictEqual(buttons.some((button) =>
     React.Children.toArray(button.props.children).includes('Events')
   ), true);
+});
+
+test('calendar offers event creation only to signed-in users', () => {
+  let opened = false;
+  const props = {
+    activeFilter: 'all', baseLocation: '', searchRadius: 500,
+    setShowEventForm: (value) => { opened = value; },
+  };
+  const signedIn = findElements(CalendarFilters({ ...props, isGuest: false }), 'button');
+  signedIn.find((button) => button.props['aria-label'] === 'Neues Event erstellen').props.onClick();
+  strictEqual(opened, true);
+  const guest = findElements(CalendarFilters({ ...props, isGuest: true }), 'button');
+  strictEqual(guest.some((button) => button.props['aria-label'] === 'Neues Event erstellen'), false);
+});
+
+test('event creation defaults to the chosen calendar date without changing edit values', () => {
+  const create = renderToStaticMarkup(React.createElement(CreateEventForm, { initialDate: '2027-01-03' }));
+  match(create, /type="date"[^>]*value="2027-01-03"/);
+  match(create, /type="time"[^>]*value="20:00"/);
+  const edit = renderToStaticMarkup(React.createElement(CreateEventForm, {
+    initialDate: '2027-01-03',
+    event: { date: '2026-12-31', time: '21:15' },
+  }));
+  match(edit, /type="date"[^>]*value="2026-12-31"/);
+  match(edit, /type="time"[^>]*value="21:15"/);
 });
 
 test('VotingCard shows phase-specific details and separate actions', () => {
@@ -276,9 +353,44 @@ test('shows booking details, map and actions for a new spot', () => {
 
 test('offers separate address fields in the free spot form', () => {
   const markup = renderToStaticMarkup(React.createElement(CreateFreeSpotForm, { currentProfileId: 'owner' }));
-  for (const label of ['Straße und Hausnummer', 'PLZ', 'Ort']) {
+  for (const label of ['Name der Location', 'Straße und Hausnummer', 'PLZ', 'Ort']) {
     match(markup, new RegExp(`aria-label="${label}"`));
   }
+});
+
+test('free spot creation uses the selected date and keeps existing spot values when editing', () => {
+  const create = renderToStaticMarkup(React.createElement(CreateFreeSpotForm, { initialDate: '2027-01-03' }));
+  match(create, /type="date"[^>]*value="2027-01-03"/);
+  match(create, /type="time"[^>]*value="20:00"/);
+  const edit = renderToStaticMarkup(React.createElement(CreateFreeSpotForm, {
+    initialDate: '2027-01-03',
+    editSpot: { spot_date: '2026-12-31', time_from: '18:30', time_to: '22:00', location: 'Club', city: 'Braunau' },
+  }));
+  match(edit, /type="date"[^>]*value="2026-12-31"/);
+  match(edit, /type="time"[^>]*value="18:30"/);
+  match(edit, /type="time"[^>]*value="22:00"/);
+  match(edit, /aria-label="Name der Location"[^>]*value="Club"/);
+});
+
+test('calendar voting starts with the selected date and suggested deadlines but preserves drafts', () => {
+  const create = renderToStaticMarkup(React.createElement(VotingCreatePage, { initialDate: '2099-12-20' }));
+  match(create, /id="event-date"[^>]*value="20\.12\.2099"/);
+  match(create, /id="event-time"[^>]*value="20:00"/);
+  match(create, /id="application-deadline-date"[^>]*value="10\.12\.2099"/);
+  match(create, /id="voting-deadline-date"[^>]*value="17\.12\.2099"/);
+
+  const draft = {
+    id: 'voting-1', title: 'Entwurf', venueName: 'Anderer Club',
+    street: 'Musterstraße 1', zip: '1234', city: 'Musterstadt',
+    eventDate: '2099-11-25', startTime: '19:30', applicationEndsAt: '', votingEndsAt: '',
+    applicationEndsAtDate: '2099-11-01', applicationEndsAtTime: '18:00',
+    votingEndsAtDate: '2099-11-15', votingEndsAtTime: '19:00',
+  };
+  const edit = renderToStaticMarkup(React.createElement(VotingCreatePage, { initialDate: '2099-12-20', draft }));
+  match(edit, /id="event-date"[^>]*value="25\.11\.2099"/);
+  match(edit, /id="event-time"[^>]*value="19:30"/);
+  match(edit, /value="Anderer Club"/);
+  match(edit, /value="Musterstraße 1"/);
 });
 
 test('uses the same Google Maps link as the portfolio for identical coordinates', () => {

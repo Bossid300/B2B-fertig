@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { geocodeAddress } from '../services/geoService';
+import { loadProfileVenue } from '../services/profileVenue';
 import { initialFreeSpotCity, resolveFreeSpotAddress } from '../freeSpotAddress';
 import { budgetInputStep } from '../freeSpotDisplay';
+import { GermanInput } from './GermanDateTimeField';
 
 const CATEGORIES = [
   'Künstler',
@@ -22,6 +24,7 @@ const INITIAL_FORM = {
   date_to: '',
   time_from: '',
   time_to: '',
+  location: '',
   street: '',
   plz: '',
   city: '',
@@ -37,26 +40,13 @@ const INITIAL_FORM = {
   tech_notes: '',
 };
 
-const inputClass = `
-  w-full
-  bg-[#030816]
-  border border-slate-700
-  rounded-lg
-  px-3 py-2
-  text-xs sm:text-sm
-  text-white
-  placeholder:text-slate-600
-  outline-none
-  focus:border-pink-500
-  focus:ring-1
-  focus:ring-pink-500/30
-  transition
-`;
+const inputClass = 'w-full rounded-xl border border-white/10 bg-slate-900/90 px-3.5 py-2.5 text-sm font-normal text-white placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none transition';
+const labelClass = 'text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1.5 block';
 
 function Field({ label, required = false, className = '', children }) {
   return (
     <div className={`block min-w-0 ${className}`}>
-      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 truncate">
+      <div className={labelClass}>
         {label}
         {required && <span className="text-pink-400 ml-1">*</span>}
       </div>
@@ -65,47 +55,84 @@ function Field({ label, required = false, className = '', children }) {
   );
 }
 
+function initialForm(editSpot, initialDate) {
+  if (!editSpot) {
+    return { ...INITIAL_FORM, date_from: initialDate, time_from: '20:00' };
+  }
+  const city = initialFreeSpotCity(editSpot);
+  return {
+    title: editSpot.title || '',
+    date_from: editSpot.spot_date || '',
+    date_to: '',
+    time_from: editSpot.time_from || '',
+    time_to: editSpot.time_to || '',
+    location: editSpot.location || '',
+    street: editSpot.street || '',
+    plz: editSpot.plz || '',
+    city,
+    region: editSpot.region || '',
+    category: editSpot.category || '',
+    description: editSpot.description || '',
+    budget_type: editSpot.budget_type || '',
+    budget_min: editSpot.budget_min ?? '',
+    budget_max: editSpot.budget_max ?? '',
+    duration_info: editSpot.duration_info || '',
+    capacity: editSpot.capacity ?? '',
+    tech_status: editSpot.tech_status || '',
+    tech_notes: editSpot.tech_notes || '',
+  };
+}
+
 export default function CreateFreeSpotForm({
   currentProfileId,
   onSubmit,
   onCancel,
   editSpot = null,
+  initialDate = '',
 }) {
-  const [form, setForm] = useState(INITIAL_FORM);
+  const [form, setForm] = useState(() => initialForm(editSpot, initialDate));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const editedFields = useRef(new Set());
 
   useEffect(() => {
-    if (!editSpot) {
-      setForm(INITIAL_FORM);
-      return;
-    }
+    editedFields.current.clear();
+    setForm(initialForm(editSpot, initialDate));
+    setProfileError('');
+  }, [editSpot, initialDate]);
 
-    setForm({
-      title: editSpot.title || '',
-      date_from: editSpot.spot_date || '',
-      date_to: '',
-      time_from: editSpot.time_from || '',
-      time_to: editSpot.time_to || '',
-      street: editSpot.street || '',
-      plz: editSpot.plz || '',
-      city: initialFreeSpotCity(editSpot),
-      region: editSpot.region || '',
-      category: editSpot.category || '',
-      description: editSpot.description || '',
-      budget_type: editSpot.budget_type || '',
-      budget_min: editSpot.budget_min ?? '',
-      budget_max: editSpot.budget_max ?? '',
-      duration_info: editSpot.duration_info || '',
-      capacity: editSpot.capacity ?? '',
-      tech_status: editSpot.tech_status || '',
-      tech_notes: editSpot.tech_notes || '',
-    });
-  }, [editSpot]);
+  useEffect(() => {
+    if (editSpot || !currentProfileId) return undefined;
+    let cancelled = false;
+    const loadVenue = async () => {
+      try {
+        const venue = await loadProfileVenue(currentProfileId);
+        if (cancelled) return;
+        const defaults = { location: venue.venueName, street: venue.street, plz: venue.zip, city: venue.city };
+        setForm((previous) => {
+          const next = { ...previous };
+          for (const [field, value] of Object.entries(defaults)) {
+            if (!editedFields.current.has(field)) next[field] = value;
+          }
+          return next;
+        });
+      } catch (loadError) {
+        console.error('Free-Spot-Formular: Profildaten konnten nicht geladen werden.', loadError);
+        if (!cancelled) setProfileError('Die Profildaten konnten nicht geladen werden. Bitte gib Location und Adresse selbst ein.');
+      }
+    };
+    loadVenue();
+    return () => { cancelled = true; };
+  }, [currentProfileId, editSpot]);
 
   const updateField = (field, value) => {
+    editedFields.current.add(field);
     setForm((prev) => ({
       ...prev,
+      ...(field === 'city' && editSpot && !editedFields.current.has('location') && prev.location === prev.city
+        ? { location: value }
+        : {}),
       [field]: value,
     }));
     setError('');
@@ -190,19 +217,19 @@ export default function CreateFreeSpotForm({
 
   return (
     <div className="w-full max-w-5xl mx-auto">
-      <div className="bg-[#07101f] border border-pink-500/25 rounded-2xl overflow-hidden shadow-2xl">
-        {/* KOMPAKTER HEADER */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-4">
-          <div className="flex flex-wrap items-baseline gap-3">
-            <span className="text-[10px] font-mono uppercase tracking-[0.22em] text-pink-400 font-bold">
-              GIGSDA FREE SPOT
+      <div className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-950/95 shadow-2xl backdrop-blur-xl">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-pink-500/10 blur-3xl" />
+        <div className="relative flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-5 sm:px-6">
+          <div>
+            <span className="mb-1 inline-block text-xs font-mono font-semibold uppercase tracking-widest text-pink-400">
+              // GIGSDA FREE SPOT
             </span>
-            <h2 className="text-lg sm:text-xl font-black text-white">
+            <h2 className="text-2xl font-black tracking-tight text-white">
               {editSpot ? 'Free Spot bearbeiten' : 'Free Spot erstellen'}
             </h2>
-            <span className="text-xs text-slate-400 hidden md:inline">
+            <p className="mt-1 text-sm text-slate-400">
               Zeige anderen Mitgliedern, wann du verfügbar bist.
-            </span>
+            </p>
           </div>
 
           {onCancel && (
@@ -211,16 +238,20 @@ export default function CreateFreeSpotForm({
               onClick={onCancel}
               disabled={saving}
               aria-label="Schließen"
-              className="text-slate-400 hover:text-white text-xl leading-none px-1.5 py-0.5 rounded transition disabled:opacity-50 cursor-pointer"
+              className="shrink-0 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 font-mono text-xs text-slate-400 transition hover:border-white/20 hover:text-white disabled:opacity-50"
             >
-              ×
+              ✕ Schließen
             </button>
           )}
         </div>
 
-        {/* KOMPAKTES FORMULAR OHNE SCROLL-MARATHON */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3">
-          {/* REIHE 1: TITEL + KATEGORIE */}
+        <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-col">
+          <div className="min-h-0 space-y-4 overflow-y-auto p-5 sm:px-6">
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-pink-400 shadow-[0_0_8px_rgba(244,114,182,0.6)]" />
+            <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-pink-400">01 // Was (Free-Spot-Details)</h3>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <Field label="Titel" required className="md:col-span-2">
               <input
@@ -249,98 +280,6 @@ export default function CreateFreeSpotForm({
             </Field>
           </div>
 
-          {/* REIHE 2: DATUM & UHRZEIT IN EINER ZEILE */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Field label="Verfügbar ab" required>
-              <input
-                type="date"
-                value={form.date_from}
-                onChange={(e) => updateField('date_from', e.target.value)}
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Verfügbar bis">
-              <input
-                type="date"
-                value={form.date_to}
-                min={form.date_from || undefined}
-                onChange={(e) => updateField('date_to', e.target.value)}
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Uhrzeit von">
-              <input
-                type="time"
-                value={form.time_from}
-                onChange={(e) => updateField('time_from', e.target.value)}
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Uhrzeit bis">
-              <input
-                type="time"
-                value={form.time_to}
-                onChange={(e) => updateField('time_to', e.target.value)}
-                className={inputClass}
-              />
-            </Field>
-          </div>
-
-          {/* REIHE 3: ADRESSE & REGION IN EINER ZEILE */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Field label="Straße und Hausnummer">
-              <input
-                type="text"
-                aria-label="Straße und Hausnummer"
-                value={form.street}
-                onChange={(e) => updateField('street', e.target.value)}
-                placeholder="z. B. Hauptstraße 1"
-                maxLength={255}
-                autoComplete="street-address"
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="PLZ">
-              <input
-                type="text"
-                aria-label="PLZ"
-                value={form.plz}
-                onChange={(e) => updateField('plz', e.target.value)}
-                placeholder="z. B. 5280"
-                maxLength={32}
-                autoComplete="postal-code"
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Ort">
-              <input
-                type="text"
-                aria-label="Ort"
-                value={form.city}
-                onChange={(e) => updateField('city', e.target.value)}
-                placeholder="z. B. Braunau am Inn"
-                autoComplete="address-level2"
-                className={inputClass}
-              />
-            </Field>
-
-            <Field label="Region">
-              <input
-                type="text"
-                value={form.region}
-                onChange={(e) => updateField('region', e.target.value)}
-                placeholder="z. B. Oberösterreich"
-                className={inputClass}
-              />
-            </Field>
-          </div>
-
-          {/* REIHE 4: KONDITIONEN & TECHNIKSTATUS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <Field label="Kosten/Gage">
               <select
@@ -446,7 +385,6 @@ export default function CreateFreeSpotForm({
             </Field>
           </div>
 
-          {/* REIHE 5: TECHNIKNOTIZEN & BESCHREIBUNG NEBENEINANDER */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <Field label="Techniknotizen">
               <textarea
@@ -474,22 +412,59 @@ export default function CreateFreeSpotForm({
               </div>
             </Field>
           </div>
+              </section>
 
-          {/* FEHLER */}
+              <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.6)]" />
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-purple-400">02 // Wo (Location &amp; Adresse)</h3>
+                </div>
+                {profileError && <p role="alert" className="text-xs text-amber-400">{profileError}</p>}
+                <Field label="Name der Location">
+                  <input type="text" aria-label="Name der Location" value={form.location} onChange={(e) => updateField('location', e.target.value)} placeholder="z. B. Burgkeller Bar" className={inputClass} />
+                </Field>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Straße und Hausnummer">
+                    <input type="text" aria-label="Straße und Hausnummer" value={form.street} onChange={(e) => updateField('street', e.target.value)} placeholder="z. B. Hauptstraße 1" maxLength={255} autoComplete="street-address" className={inputClass} />
+                  </Field>
+                  <Field label="PLZ">
+                    <input type="text" aria-label="PLZ" value={form.plz} onChange={(e) => updateField('plz', e.target.value)} placeholder="z. B. 5280" maxLength={32} autoComplete="postal-code" className={inputClass} />
+                  </Field>
+                  <Field label="Ort">
+                    <input type="text" aria-label="Ort" value={form.city} onChange={(e) => updateField('city', e.target.value)} placeholder="z. B. Braunau am Inn" autoComplete="address-level2" className={inputClass} />
+                  </Field>
+                  <Field label="Region">
+                    <input type="text" value={form.region} onChange={(e) => updateField('region', e.target.value)} placeholder="z. B. Oberösterreich" className={inputClass} />
+                  </Field>
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-amber-400">03 // Wann (Terminierung)</h3>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <GermanInput label="Verfügbar ab *" type="date" value={form.date_from} onChange={(value) => updateField('date_from', value)} inputClass={inputClass} labelClass={labelClass} required />
+                  <GermanInput label="Verfügbar bis" type="date" value={form.date_to} min={form.date_from || undefined} onChange={(value) => updateField('date_to', value)} inputClass={inputClass} labelClass={labelClass} />
+                  <GermanInput label="Uhrzeit von" type="time" value={form.time_from} onChange={(value) => updateField('time_from', value)} inputClass={inputClass} labelClass={labelClass} />
+                  <GermanInput label="Uhrzeit bis" type="time" value={form.time_to} onChange={(value) => updateField('time_to', value)} inputClass={inputClass} labelClass={labelClass} />
+                </div>
+              </section>
           {error && (
             <div className="border border-red-500/40 bg-red-500/10 text-red-300 rounded-lg px-3.5 py-2 text-xs">
               {error}
             </div>
           )}
+          </div>
 
-          {/* KOMPAKTE ACTIONS */}
-          <div className="pt-2.5 border-t border-slate-800 flex items-center justify-end gap-2.5">
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-white/10 p-5 sm:flex-row sm:px-6">
             {onCancel && (
               <button
                 type="button"
                 onClick={onCancel}
                 disabled={saving}
-                className="px-4 py-2 rounded-lg border border-slate-700 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-slate-500 hover:text-white disabled:opacity-50 transition cursor-pointer"
+                className="h-12 rounded-xl border border-white/10 bg-slate-900/80 px-5 text-sm font-semibold text-slate-300 transition hover:border-white/20 hover:text-white disabled:opacity-50 sm:w-1/3"
               >
                 Abbrechen
               </button>
@@ -498,9 +473,9 @@ export default function CreateFreeSpotForm({
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider text-white bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+              className="h-12 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 px-5 text-sm font-black uppercase tracking-wider text-white shadow-lg shadow-pink-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-1"
             >
-              {saving ? 'Wird gespeichert...' : '● Free Spot veröffentlichen'}
+              {saving ? 'Wird gespeichert...' : 'Free Spot veröffentlichen'}
             </button>
           </div>
         </form>

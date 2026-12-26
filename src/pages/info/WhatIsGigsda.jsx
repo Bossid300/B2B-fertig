@@ -286,7 +286,7 @@ export default function WhatIsGigsda({ setView }) {
       </div>
 
       {/* Custom Animations */}
-      <style jsx global>{`
+      <style>{`
         @keyframes gradientMove {
           0% { background-position: 0% 50%; }
           100% { background-position: 300% 50%; }

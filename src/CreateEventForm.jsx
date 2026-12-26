@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { geocodeAddress } from './services/geoService';
 import { createEventId } from './services/eventId';
-import { getProfileById } from './services/apiService';
+import { loadProfileVenue } from './services/profileVenue';
+import { GermanInput } from './components/GermanDateTimeField';
 
 const CATEGORIES = [
   { id: 'Clubshows', label: 'Clubshow', icon: '🎛️' },
@@ -9,7 +10,10 @@ const CATEGORIES = [
   { id: 'OpenAirs', label: 'Open Air', icon: '☀️' }
 ];
 
-export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEvent }) {
+const inputClass = 'w-full rounded-xl border border-white/10 bg-slate-900/90 px-3.5 py-2.5 text-sm font-normal text-white placeholder:text-slate-500 focus:border-cyan-400/60 focus:outline-none transition';
+const labelClass = 'text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1.5 block';
+
+export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEvent, initialDate = '' }) {
   const initialCategory = event?.category || event?.type || event?.event_type;
   const categoryId = CATEGORIES.find(
     (item) => item.id === initialCategory || item.label === initialCategory
@@ -33,7 +37,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
   const [zip, setZip] = useState(initialZip);
   const [city, setCity] = useState(initialCity);
 
-  const [calendarDate, setCalendarDate] = useState(event?.date || event?.event_date || '');
+  const [calendarDate, setCalendarDate] = useState(event?.date || event?.event_date || initialDate);
   const [time, setTime] = useState(event?.time || '20:00');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -48,22 +52,13 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
     let cancelled = false;
     const loadProfile = async () => {
       try {
-        const result = await getProfileById(profileId);
-        if (!result.success || !result.profile || String(result.profile.id) !== String(profileId)) {
-          throw new Error(result.error || 'Profil nicht gefunden.');
-        }
-        const profileData = result.profile.profile_json
-          ? typeof result.profile.profile_json === 'string'
-            ? JSON.parse(result.profile.profile_json)
-            : result.profile.profile_json
-          : {};
-        const profile = { ...result.profile, ...profileData };
+        const venue = await loadProfileVenue(profileId);
         if (cancelled) return;
 
-        if (!editedVenueFields.current.has('venueName')) setVenueName(profile.project_name || profile.display_name || profile.name || '');
-        if (!editedVenueFields.current.has('street')) setStreet(profile.street || '');
-        if (!editedVenueFields.current.has('zip')) setZip(profile.plz || '');
-        if (!editedVenueFields.current.has('city')) setCity(profile.city || profile.location || '');
+        if (!editedVenueFields.current.has('venueName')) setVenueName(venue.venueName);
+        if (!editedVenueFields.current.has('street')) setStreet(venue.street);
+        if (!editedVenueFields.current.has('zip')) setZip(venue.zip);
+        if (!editedVenueFields.current.has('city')) setCity(venue.city);
       } catch (error) {
         console.error('Eventformular: Profildaten konnten nicht geladen werden.', error);
         if (!cancelled) setProfileError('Die Profildaten konnten nicht geladen werden. Bitte gib Location und Adresse selbst ein.');
@@ -156,10 +151,11 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
   const isFormValid = title.trim() && venueName.trim() && calendarDate && category;
 
   return (
-    <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-800 p-6 sm:p-8 rounded-3xl shadow-2xl relative max-w-2xl mx-auto text-slate-200 animate-fade-in max-h-[90vh] overflow-y-auto">
+    <div className="relative mx-auto flex max-h-[90vh] max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-slate-950/95 text-slate-200 shadow-2xl backdrop-blur-xl animate-fade-in">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full bg-cyan-500/10 blur-3xl" />
       
       {/* HEADER */}
-      <div className="flex justify-between items-start border-b border-slate-800 pb-5 mb-6">
+      <div className="relative flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-5 sm:px-6">
         <div>
           <span className="inline-block text-xs font-mono text-cyan-400 font-semibold uppercase tracking-widest mb-1">
             // GIGSDA MANAGEMENT
@@ -174,16 +170,17 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
         <button
           type="button"
           onClick={onBack}
-          className="px-3 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 font-mono text-xs transition-colors cursor-pointer"
+          className="shrink-0 rounded-xl border border-white/10 bg-slate-900/80 px-3 py-2 font-mono text-xs text-slate-400 transition hover:border-white/20 hover:text-white"
         >
           ✕ Schließen
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-col">
+        <div className="min-h-0 space-y-4 overflow-y-auto p-5 sm:px-6">
         
         {/* BLOCK 1: WAS */}
-        <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-5 space-y-4">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.6)]" />
             <h3 className="text-xs font-mono text-cyan-400 uppercase tracking-widest font-bold">
@@ -192,7 +189,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+            <label className={labelClass}>
               Event-Kategorie
             </label>
             <div className="grid grid-cols-3 gap-3">
@@ -218,7 +215,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+            <label className={labelClass}>
               Name des Events / Headliner <span className="text-cyan-400">*</span>
             </label>
             <input
@@ -227,13 +224,13 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-base text-white placeholder:text-slate-600 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all"
+              className={inputClass}
             />
           </div>
         </div>
 
         {/* BLOCK 2: WO */}
-        <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-5 space-y-4">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.6)]" />
             <h3 className="text-xs font-mono text-purple-400 uppercase tracking-widest font-bold">
@@ -249,7 +246,7 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
           {profileError && <p role="alert" className="text-sm text-amber-400">{profileError}</p>}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+            <label className={labelClass}>
               Name der Location <span className="text-purple-400">*</span>
             </label>
             <input
@@ -258,13 +255,13 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
               value={venueName}
               onChange={(e) => { editedVenueFields.current.add('venueName'); setVenueName(e.target.value); }}
               required
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
+              className={inputClass}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
             <div className="sm:col-span-6">
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+              <label className={labelClass}>
                 Straße & Hausnummer
               </label>
               <input
@@ -272,12 +269,12 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 placeholder="z.B. Stadtplatz 61"
                 value={street}
                 onChange={(e) => { editedVenueFields.current.add('street'); setStreet(e.target.value); }}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
+                className={inputClass}
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+              <label className={labelClass}>
                 PLZ
               </label>
               <input
@@ -285,12 +282,12 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 placeholder="84489"
                 value={zip}
                 onChange={(e) => { editedVenueFields.current.add('zip'); setZip(e.target.value); }}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-3 text-sm font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
+                className={inputClass}
               />
             </div>
 
             <div className="sm:col-span-4">
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+              <label className={labelClass}>
                 Ort
               </label>
               <input
@@ -298,14 +295,14 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
                 placeholder="Burghausen"
                 value={city}
                 onChange={(e) => { editedVenueFields.current.add('city'); setCity(e.target.value); }}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/20 transition-all"
+                className={inputClass}
               />
             </div>
           </div>
         </div>
 
         {/* BLOCK 3: WANN */}
-        <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-5 space-y-4">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
@@ -321,48 +318,37 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                  Datum (TT.MM.JJJJ) <span className="text-amber-400">*</span>
-                </label>
-                {calendarDate && (
-                  <span className="text-[11px] font-mono text-amber-400 font-bold">
-                    Ausgewählt: {formatDateDe(calendarDate)}
-                  </span>
-                )}
-              </div>
-              <input
-                type="date"
-                value={calendarDate}
-                onChange={(e) => setCalendarDate(e.target.value)}
-                required
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm font-mono text-white focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 scheme-dark cursor-pointer transition-all"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
-                Einlass / Beginn (Uhrzeit)
-              </label>
-              <input
-                type="time"
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm font-mono text-white focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20 scheme-dark cursor-pointer transition-all"
-              />
-            </div>
+            <GermanInput
+              id="create-event-date"
+              label="Datum (TT.MM.JJJJ) *"
+              type="date"
+              value={calendarDate}
+              onChange={setCalendarDate}
+              inputClass={inputClass}
+              labelClass={labelClass}
+              required
+            />
+            <GermanInput
+              id="create-event-time"
+              label="Einlass / Beginn (Uhrzeit)"
+              type="time"
+              value={time}
+              onChange={setTime}
+              inputClass={inputClass}
+              labelClass={labelClass}
+            />
           </div>
         </div>
 
         {/* FOOTER BUTTONS */}
         {submitError && <p role="alert" className="text-sm text-red-400">{submitError}</p>}
         {event && !category && <p role="alert" className="text-sm text-amber-400">Bitte wähle eine Event-Kategorie.</p>}
-        <div className="pt-2 flex flex-col-reverse sm:flex-row gap-3">
+        </div>
+        <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-white/10 p-5 sm:flex-row sm:px-6">
           <button
             type="button"
             onClick={onBack}
-            className="sm:w-1/3 bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 font-semibold rounded-xl h-12 transition-all text-sm cursor-pointer active:scale-[0.98]"
+            className="h-12 rounded-xl border border-white/10 bg-slate-900/80 px-5 text-sm font-semibold text-slate-300 transition hover:border-white/20 hover:text-white sm:w-1/3"
           >
             Abbrechen
           </button>
@@ -370,9 +356,9 @@ export default function CreateEventForm({ onBack, onCreateEvent, event, onSaveEv
           <button
             type="submit"
             disabled={!isFormValid || isSubmitting}
-            className="sm:w-2/3 bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:brightness-110 text-slate-950 font-black h-12 rounded-xl transition-all text-sm uppercase tracking-wider shadow-lg shadow-cyan-500/20 cursor-pointer active:scale-[0.98] disabled:opacity-35 disabled:pointer-events-none"
+            className="h-12 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:pointer-events-none disabled:opacity-35 sm:w-2/3"
           >
-            {isSubmitting ? 'Event wird gespeichert...' : event ? 'Änderungen speichern' : 'Event jetzt anlegen 💥'}
+            {isSubmitting ? 'Event wird gespeichert...' : event ? 'Änderungen speichern' : 'Event jetzt anlegen'}
           </button>
         </div>
 

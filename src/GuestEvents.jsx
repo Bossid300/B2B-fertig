@@ -8,6 +8,7 @@ import { getProfilesDb } from './services/apiService';
 import { matchesGuestEventCategory } from './guestEventFilters.js';
 import SearchMap from './components/maps/SearchMap';
 import EventPromotionView from './components/EventPromotionView';
+import ProgressiveCardGrid from './components/ProgressiveCardGrid';
 
 export default function GuestEvents({ onNavigate, directEventId }) {
 const [viewMode, setViewMode] = useState('list');
@@ -166,7 +167,7 @@ useEffect(() => {
   });
 
 return (
-    <div className="max-w-6xl mx-auto p-6 bg-slate-950 border border-slate-900 rounded-3xl font-mono text-white shadow-2xl relative space-y-6">
+    <div className="max-w-6xl mx-auto p-6 bg-slate-950/75 border border-slate-900 rounded-3xl font-mono text-white shadow-2xl relative space-y-6">
       
 {/* BANNER HEADER (NEUER GIGSDA-STYLE) */}
       <div className="relative overflow-hidden rounded-3xl border border-purple-500/30 bg-slate-950/90 p-6 sm:p-8 md:p-10 shadow-2xl">
@@ -362,76 +363,65 @@ return (
 
       {/* 💳 EVENT-KARTEN-GRID (Zwillings-Struktur) */}
       {viewMode === 'list' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredEvents.length > 0 ? (
-            filteredEvents.map((event, index) => (
-
+        <ProgressiveCardGrid
+          key={JSON.stringify([
+            eventView,
+            searchTerm,
+            selectedCategory,
+            baseLocation,
+            searchRadius,
+          ])}
+          items={filteredEvents}
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          renderItem={(event, index) => (
             <EventCard
               key={`${event.id || 'event'}-${index}`}
               event={{
                 ...event,
-
                 title:
                   event.promotionData?.title ||
                   event.title,
-
                 category:
                   event.promotionData?.category ||
                   event.category,
-
                 shortDescription:
                   event.promotionData?.shortDescription,
-
                 description:
                   event.promotionData?.description ||
                   event.promotionData?.longDescription ||
                   event.description,
-
                 slide1_url:
                   event.promotionData?.promoImage ||
                   event.slide1_url,
-
                 entryTime:
                   event.promotionData?.entryTime,
-
                 startTime:
                   event.promotionData?.startTime,
-
                 endTime:
                   event.promotionData?.endTime,
-
                 ticketPrice:
                   event.promotionData?.ticketPrice,
-
                 ticketStatus:
                   event.promotionData?.ticketStatus,
-
                 fsk:
                   event.promotionData?.fsk,
-
                 lineup:
                   event.promotionData?.lineup,
-
                 amenities:
                   event.promotionData?.amenities,
-
                 city:
                   event.venue ||
                   event.city
               }}
-
               onViewEvent={setSelectedPromoEvent}
             />
-            ))
-
-          ) : (
-
+          )}
+          emptyState={
             <div className="col-span-full bg-slate-900/10 border border-dashed border-slate-900 rounded-2xl p-12 text-center text-xs text-slate-600 font-mono">
               // KEINE EVENTS IM GEWÄHLTEN UMKREIS GEFUNDEN 🧹
             </div>
-          )}
-        </div>
-
+          }
+        />
       ) : (
 
       <div className="relative">

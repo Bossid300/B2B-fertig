@@ -87,6 +87,24 @@ export default function LandingPage({ onEnterCenter, onLandingSearch, onCreateAc
         {/* SCHWARZE VERLAUFS-BLENDE NACH UNTEN (Verhindert harte Kanten bei den Kacheln!) */}
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#070913]/60 to-[#070913]"></div>
       </div>
+
+      <aside
+        aria-label="Neuigkeiten zu GIGSDA"
+        className="landing-announcement relative z-10 mx-auto mt-4 max-w-5xl overflow-hidden rounded-2xl border border-cyan-400/30 bg-slate-950/80 py-3 shadow-[0_0_24px_rgba(34,211,238,0.12)] md:py-4"
+      >
+        <div className="landing-announcement-track" aria-live="off">
+          <p className="landing-announcement-message">
+            <strong className="font-bold text-cyan-300">🚀 GIGSDA wächst!</strong>{' '}
+            Die erste Entwicklungsphase läuft bis zum 15. Januar 2027. Werde Teil
+            unserer Community und gestalte die Zukunft der Eventszene mit!
+          </p>
+          <p className="landing-announcement-message" aria-hidden="true">
+            <strong className="font-bold text-cyan-300">✨ Jetzt bei GIGSDA dabei sein!</strong>{' '}
+            Unsere erste Entwicklungsphase geht am 15. Januar 2027 in die nächste Runde.
+            Entdecke die Plattform und werde Teil der Community!
+          </p>
+        </div>
+      </aside>
       
       {/* 🌌 HERO-SECTION MIT GIGANTISCHEM LIVE-KONZERT HINTERGRUNDBILD */}
       <div className="relative w-full pt-20 pb-16 px-4 md:px-8 max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-8 z-10">

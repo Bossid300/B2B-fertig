@@ -5,11 +5,14 @@ import { getProfiles, saveCrewRequest } from './services/apiService';
 import { distanceKm } from './services/geoService';
 import { useBaseCoordinates } from './hooks/useBaseCoordinates';
 import { privateCalendarService } from './services/privateCalendarService';
-import { sameDay, dateKey, parseEventDate, getCalendarMonthCounts } from './calendarDates';
+import { sameDay, dateKey, parseEventDate, getCalendarMonthCounts, getCalendarMonthAvatars } from './calendarDates';
 import { CalendarHeader, CalendarFilters } from './CalendarHeader';
 import CalendarGrid from './CalendarGrid';
 import CalendarDetails from './CalendarDetails';
 import { CreateFreeSpotModal, CalendarModals } from './CalendarModals';
+import CreateEventForm from './CreateEventForm';
+import { createWorkspaceEvent } from './experimental/workspace/createWorkspaceEvent';
+import { subscriptionService } from '../moduls/subscriptions/subscriptionService';
 
 function createMonthGrid(monthDate) {
   const year = monthDate.getFullYear();
@@ -68,6 +71,8 @@ export default function CalendarPage({
   const [freeSpotsLoading, setFreeSpotsLoading] = useState(true);
 
   const [showFreeSpotForm, setShowFreeSpotForm] = useState(false);
+  const [showEventForm, setShowEventForm] = useState(false);
+  const [eventCreationNotice, setEventCreationNotice] = useState('');
   const [showVotingForm, setShowVotingForm] = useState(false);
   const [showVotingOverview, setShowVotingOverview] = useState(false);
   const [editingFreeSpot, setEditingFreeSpot] = useState(null);
@@ -206,16 +211,22 @@ export default function CalendarPage({
     [currentMonth]
   );
 
-  const monthCounts = useMemo(() => getCalendarMonthCounts({
-    month: currentMonth,
-    events,
-    freeSpots,
-    privateEntries: privateStatus === 'ready' ? privateData.entries : [],
-    isWithinRadius: (lat, lng) => {
-      if (!baseCoordinates?.lat || !baseCoordinates?.lng || !lat || !lng) return true;
-      return distanceKm(baseCoordinates.lat, baseCoordinates.lng, lat, lng) <= searchRadius;
-    },
-  }), [currentMonth, events, freeSpots, privateStatus, privateData, baseCoordinates, searchRadius]);
+  const { monthCounts, monthAvatars } = useMemo(() => {
+    const options = {
+      month: currentMonth,
+      events,
+      freeSpots,
+      privateEntries: privateStatus === 'ready' ? privateData.entries : [],
+      isWithinRadius: (lat, lng) => {
+        if (!baseCoordinates?.lat || !baseCoordinates?.lng || !lat || !lng) return true;
+        return distanceKm(baseCoordinates.lat, baseCoordinates.lng, lat, lng) <= searchRadius;
+      },
+    };
+    return {
+      monthCounts: getCalendarMonthCounts(options),
+      monthAvatars: getCalendarMonthAvatars({ ...options, profiles }),
+    };
+  }, [currentMonth, events, freeSpots, privateStatus, privateData, baseCoordinates, searchRadius, profiles]);
 
   const previousMonth = () => {
     setCurrentMonth(
@@ -453,11 +464,54 @@ export default function CalendarPage({
     await refreshVotingEvents();
   };
 
+  const openEventForm = () => {
+    setEventCreationNotice('');
+    if (eventsLoading) {
+      setEventCreationNotice('Events werden noch geladen. Bitte versuche es gleich erneut.');
+      return;
+    }
+    const activeEvents = events.filter((event) =>
+      event.archived !== true &&
+      (!event.ownerId || String(event.ownerId) === String(currentProfileId) ||
+        event.crewIds?.some((id) => String(id) === String(currentProfileId)))
+    );
+    if (!subscriptionService.canCreateEvent() || activeEvents.length >= subscriptionService.getLimit('maxEvents')) {
+      setEventCreationNotice('Event-Limit erreicht oder Event-Erstellung im aktuellen Tarif nicht verfügbar.');
+      return;
+    }
+    setShowEventForm(true);
+  };
+
+  const handleCreateEvent = async (values) => {
+    const event = await createWorkspaceEvent(
+      values,
+      currentProfileId,
+      localStorage.getItem('gigsda_user_name')
+    );
+    const calendarEvent = { ...event, event_date: event.date, event_type: event.type };
+    setEvents((current) => [calendarEvent, ...current]);
+    try {
+      const cachedEvents = eventService.getEvents();
+      eventService.saveEvents([calendarEvent, ...cachedEvents]);
+    } catch (error) {
+      console.error('Kalender: Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.', error);
+      setEventCreationNotice('Das Event wurde gespeichert, aber der lokale Cache konnte nicht aktualisiert werden.');
+    }
+    const eventDate = parseEventDate(event.date);
+    if (eventDate) {
+      setSelectedDate(eventDate);
+      setCurrentMonth(new Date(eventDate.getFullYear(), eventDate.getMonth(), 1));
+    }
+    setActiveFilter('events');
+    setShowEventForm(false);
+  };
+
   return (
     <div className="min-h-screen bg-[#030816] text-white">
 
       <CalendarHeader
         monthCounts={monthCounts}
+        monthAvatars={monthAvatars}
         eventsLoading={eventsLoading}
         freeSpotsLoading={freeSpotsLoading}
         privateStatus={privateStatus}
@@ -478,13 +532,32 @@ export default function CalendarPage({
           setShowFreeSpotForm={setShowFreeSpotForm}
           setShowVotingForm={setShowVotingForm}
           setShowVotingOverview={setShowVotingOverview}
+          setShowEventForm={openEventForm}
         />
+        {eventCreationNotice && (
+          <p role="alert" className="mb-4 text-sm text-amber-300">{eventCreationNotice}</p>
+        )}
+        {!isGuest && showEventForm && (
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+            onClick={() => setShowEventForm(false)}
+          >
+            <div className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
+              <CreateEventForm
+                initialDate={dateKey(selectedDate)}
+                onBack={() => setShowEventForm(false)}
+                onCreateEvent={handleCreateEvent}
+              />
+            </div>
+          </div>
+        )}
         <CreateFreeSpotModal
           isGuest={isGuest}
           currentProfileType={currentProfileType}
           showFreeSpotForm={showFreeSpotForm}
           editingFreeSpot={editingFreeSpot}
           currentProfileId={currentProfileId}
+          initialDate={dateKey(selectedDate)}
           setShowFreeSpotForm={setShowFreeSpotForm}
           setEditingFreeSpot={setEditingFreeSpot}
           setFreeSpots={setFreeSpots}
@@ -565,6 +638,7 @@ export default function CalendarPage({
         setSelectedFreeSpot={setSelectedFreeSpot}
         currentProfileId={currentProfileId}
         currentProfile={currentProfile}
+        initialVotingDate={dateKey(selectedDate)}
         setEditingFreeSpot={setEditingFreeSpot}
         setShowFreeSpotForm={setShowFreeSpotForm}
         showVotingForm={showVotingForm}

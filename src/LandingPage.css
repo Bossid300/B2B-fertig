@@ -8,3 +8,35 @@
     transform: translateY(24px);
   }
 }
+
+.landing-announcement-track {
+  display: flex;
+  width: max-content;
+  animation: landing-announcement-scroll 32s linear infinite;
+}
+
+.landing-announcement:hover .landing-announcement-track,
+.landing-announcement:focus-within .landing-announcement-track {
+  animation-play-state: paused;
+}
+
+.landing-announcement-message {
+  flex: none;
+  padding-right: 4rem;
+  color: #e2e8f0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+@keyframes landing-announcement-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-announcement-track {
+    animation: none;
+  }
+}

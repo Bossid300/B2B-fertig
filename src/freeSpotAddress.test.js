@@ -44,3 +44,18 @@ test('does not save changed addresses that cannot be geocoded', async () => {
   await rejects(resolveFreeSpotAddress(form, null, async () => null), /Adresse konnte nicht/);
   await rejects(resolveFreeSpotAddress(form, null, async () => { throw new Error('Netzwerkfehler'); }), /Netzwerkfehler/);
 });
+
+test('stores an explicit venue name separately from the city without re-geocoding an unchanged address', async () => {
+  const spot = { location: 'Alte Location', city: 'Braunau', street: 'Hauptstraße 1', plz: '5280', lat: 1, lng: 2 };
+  const result = await resolveFreeSpotAddress(
+    { location: ' Neue Location ', city: 'Braunau', street: 'Hauptstraße 1', plz: '5280' },
+    spot,
+    () => { throw new Error('Unchanged address must not be geocoded'); },
+  );
+  deepStrictEqual(result, { location: 'Neue Location', city: 'Braunau', street: 'Hauptstraße 1', plz: '5280', lat: 1, lng: 2 });
+  const withoutVenue = await resolveFreeSpotAddress(
+    { location: '', city: 'Braunau', street: 'Hauptstraße 1', plz: '5280' }, spot,
+    () => { throw new Error('Unchanged address must not be geocoded'); },
+  );
+  strictEqual(withoutVenue.location, 'Braunau');
+});

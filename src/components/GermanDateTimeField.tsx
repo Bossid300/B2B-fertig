@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, Clock3 } from 'lucide-react';
 
 type GermanDateTimeFieldProps = {
@@ -16,6 +16,11 @@ type GermanDateTimeFieldProps = {
 
 const inputClassName =
   'mt-2 w-full rounded-xl border border-slate-700 bg-[#030816] px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20';
+
+function displayValue(type: 'date' | 'time', value: string) {
+  if (type === 'date') return formatISODate(value);
+  return /^\d{2}:\d{2}:\d{2}$/.test(value) ? value.slice(0, 5) : value;
+}
 
 export function formatGermanDateDraft(value: string) {
   const cleaned = value.replace(/[^\d./-]/g, '').slice(0, 10);
@@ -104,7 +109,7 @@ function parseTimeInput(value: string): string | null {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
-function GermanInput({
+export function GermanInput({
   id,
   label,
   type,
@@ -112,23 +117,38 @@ function GermanInput({
   onChange,
   error,
   min,
+  max,
+  required = false,
+  disabled = false,
+  hideLabel = false,
+  inputClass = inputClassName,
+  labelClass = '',
 }: {
-  id: string;
+  id?: string;
   label: string;
   type: 'date' | 'time';
   value: string;
   onChange: (nextValue: string) => void;
   error?: string;
   min?: string;
+  max?: string;
+  required?: boolean;
+  disabled?: boolean;
+  hideLabel?: boolean;
+  inputClass?: string;
+  labelClass?: string;
 }) {
+  const generatedId = useId();
+  const inputId = id || generatedId;
+  const inputRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(() => type === 'date' ? formatISODate(value) : value);
+  const [draft, setDraft] = useState(() => displayValue(type, value));
   const previousValue = useRef(value);
   const lastEmittedValue = useRef(value);
   const supportsPicker =
     typeof HTMLInputElement !== 'undefined' && 'showPicker' in HTMLInputElement.prototype;
   const Icon = type === 'date' ? CalendarDays : Clock3;
-  const errorId = `${id}-error`;
+  const errorId = `${inputId}-error`;
   const pickerLabel = `${type === 'date' ? 'Kalender' : 'Uhrzeit-Auswahl'} öffnen: ${label}`;
 
   useEffect(() => {
@@ -137,7 +157,8 @@ function GermanInput({
 
     if (value !== lastEmittedValue.current) {
       lastEmittedValue.current = value;
-      setDraft(type === 'date' ? formatISODate(value) : value);
+      setDraft(displayValue(type, value));
+      inputRef.current?.setCustomValidity('');
     }
   }, [type, value]);
 
@@ -149,6 +170,11 @@ function GermanInput({
       ? parseGermanDateInput(formatted)
       : parseTimeInput(formatted);
 
+    inputRef.current?.setCustomValidity(
+      formatted && !parsed
+        ? type === 'date' ? 'Bitte ein gültiges Datum eingeben.' : 'Bitte eine gültige Uhrzeit eingeben.'
+        : '',
+    );
     setDraft(parsed && type === 'date' ? formatISODate(parsed) : formatted);
     lastEmittedValue.current = parsed ?? '';
     onChange(parsed ?? '');
@@ -164,6 +190,7 @@ function GermanInput({
   }
 
   function handlePickerChange(nextValue: string) {
+    inputRef.current?.setCustomValidity('');
     setDraft(type === 'date' ? formatISODate(nextValue) : nextValue);
     lastEmittedValue.current = nextValue;
     onChange(nextValue);
@@ -171,11 +198,12 @@ function GermanInput({
 
   return (
     <div className="block min-w-0 text-sm font-semibold text-slate-200">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={inputId} className={hideLabel ? 'sr-only' : labelClass}>{label}</label>
       <div className="relative">
         <input
-          id={id}
-          className={`${inputClassName} min-w-0 pr-12`}
+          ref={inputRef}
+          id={inputId}
+          className={`${inputClass} min-w-0 pr-12`}
           type="text"
           inputMode="numeric"
           autoComplete="off"
@@ -186,18 +214,21 @@ function GermanInput({
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : undefined}
           placeholder={type === 'date' ? 'TT.MM.JJJJ' : 'HH:mm'}
-          required
+          required={required}
+          disabled={disabled}
         />
         <input
           ref={pickerRef}
           type={type}
           min={min}
+          max={max}
           lang="de-DE"
           className={`absolute bottom-0 right-0 h-11 w-11 opacity-0 [color-scheme:dark] ${
             supportsPicker ? 'pointer-events-none' : 'cursor-pointer'
           }`}
           value={value}
           onChange={(event) => handlePickerChange(event.target.value)}
+          disabled={disabled}
           aria-label={supportsPicker ? undefined : pickerLabel}
           aria-hidden={supportsPicker ? true : undefined}
           tabIndex={supportsPicker ? -1 : undefined}
@@ -208,6 +239,7 @@ function GermanInput({
             className="absolute bottom-0 right-0 flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
             aria-label={pickerLabel}
             onClick={() => pickerRef.current?.showPicker()}
+            disabled={disabled}
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -248,6 +280,7 @@ export default function GermanDateTimeField({
         value={dateValue}
         onChange={onDateChange}
         error={dateError}
+        required
       />
       <GermanInput
         id={`${id}-time`}
@@ -256,6 +289,7 @@ export default function GermanDateTimeField({
         value={timeValue}
         onChange={onTimeChange}
         error={timeError}
+        required
       />
     </div>
   );

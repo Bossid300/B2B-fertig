@@ -14,9 +14,11 @@ export async function resolveFreeSpotAddress(form, editSpot, geocodeAddress) {
   };
   const previous = addressParts(editSpot);
   const changed = !editSpot || Object.keys(address).some((key) => address[key] !== previous[key]);
-  const location = editSpot && address.city === previous.city
-    ? (editSpot.location || address.city)
-    : address.city;
+  const location = typeof form.location === 'string'
+    ? form.location.trim() || address.city
+    : editSpot && address.city === previous.city
+      ? (editSpot.location || address.city)
+      : address.city;
 
   if (!changed) {
     return { ...address, location, lat: editSpot.lat ?? null, lng: editSpot.lng ?? null };

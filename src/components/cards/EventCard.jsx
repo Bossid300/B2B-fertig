@@ -152,6 +152,8 @@ export default function EventCard({ event, onViewEvent, distanceLocation }) {
           <img
             src={event.slide1_url}
             alt={event.title || 'Event Banner'}
+            loading="lazy"
+            decoding="async"
             className="absolute top-1/2 -translate-y-1/2 w-full h-auto opacity-85 group-hover:opacity-100 transition-all duration-500"
           />
         ) : (

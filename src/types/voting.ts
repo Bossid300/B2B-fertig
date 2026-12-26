@@ -6,6 +6,9 @@ export type Spot = {
   title: string;
   description: string;
   venueName: string;
+  street?: string;
+  zip?: string;
+  city?: string;
   genre: string;
   capacity: number;
   eventDate: string;

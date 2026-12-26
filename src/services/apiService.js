@@ -384,6 +384,14 @@ export async function getProfilesDb(profileId) {
 }
 
 export async function getCrewRequests({ includeVotingInvitations = false } = {}) {
+  if (
+    typeof window !== 'undefined' &&
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem('gigsda_logged_in') !== 'true'
+  ) {
+    return [];
+  }
+
   const response = await fetch(
     `${API_BASE}/getCrewRequests.php`
   );

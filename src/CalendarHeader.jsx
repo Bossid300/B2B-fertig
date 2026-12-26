@@ -39,7 +39,58 @@ function getCalendarWeek(date) {
   return Math.ceil(((thursday - yearStart) / 86400000 + 1) / 7);
 }
 
-export function CalendarHeader({ monthCounts, eventsLoading, freeSpotsLoading, privateStatus, onPrivateRetry }) {
+function AvatarStack({ items = [], accentClass = 'ring-cyan-400/50', max = 4 }) {
+  if (!items.length) return null;
+
+  const visible = items.slice(0, max);
+  const rest = items.length - visible.length;
+
+  return (
+    <div className="mt-1.5 flex items-center justify-center -space-x-2">
+      {visible.map((item, idx) => {
+        const initials = (item.name || '?').substring(0, 2).toUpperCase();
+        return (
+          <div
+            key={item.id || `${item.name}-${idx}`}
+            title={item.name}
+            role="img"
+            aria-label={item.name || 'Profil'}
+            className={`relative h-8 w-8 rounded-full overflow-hidden bg-slate-800 border-2 border-slate-950 ring-1 ${accentClass} flex items-center justify-center text-[9px] font-bold text-slate-200 shrink-0`}
+          >
+            <span aria-hidden="true">{initials}</span>
+            {item.avatarUrl ? (
+              <img
+                key={item.avatarUrl}
+                src={item.avatarUrl}
+                alt=""
+                onError={(e) => {
+                  console.warn('Kalender: Profilbild konnte nicht geladen werden.', item.id);
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : null}
+          </div>
+        );
+      })}
+      {rest > 0 && (
+        <div className="h-8 w-8 rounded-full bg-slate-900 border-2 border-slate-950 ring-1 ring-white/15 flex items-center justify-center text-[9px] font-mono font-bold text-slate-300 shrink-0">
+          +{rest}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CalendarHeader({
+  monthCounts,
+  monthAvatars,
+  eventsLoading,
+  freeSpotsLoading,
+  privateStatus,
+  onPrivateRetry,
+  onSelectFilter,
+}) {
   const calendarWeek = getCalendarWeek(new Date());
 
   return (
@@ -50,7 +101,7 @@ export function CalendarHeader({ monthCounts, eventsLoading, freeSpotsLoading, p
           <div className="pointer-events-none absolute -top-20 -left-20 h-64 w-64 rounded-full bg-cyan-500/15 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-20 -right-20 h-64 w-64 rounded-full bg-purple-600/15 blur-3xl" />
 
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
             {/* Titel-Bereich */}
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-[11px] font-mono uppercase tracking-widest text-cyan-300">
@@ -67,22 +118,46 @@ export function CalendarHeader({ monthCounts, eventsLoading, freeSpotsLoading, p
             {/* Status-Pills rechts */}
             <div
               aria-label="Kalenderstatus"
-              className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-200"
+              className="flex flex-wrap items-start gap-2.5 text-xs font-semibold text-slate-200"
             >
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3.5 py-2 text-cyan-200">
-                <span aria-hidden="true">📅</span>
-                <span>{eventsLoading ? '–' : monthCounts.events} Events</span>
-              </span>
+              {/* Events Pill + Avatare */}
+              <div className="flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={() => onSelectFilter?.('events')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3.5 py-2 text-cyan-200 transition hover:bg-cyan-500/20 cursor-pointer"
+                >
+                  <span aria-hidden="true">📅</span>
+                  <span>{eventsLoading ? '–' : monthCounts.events} Events</span>
+                </button>
+                <AvatarStack items={monthAvatars?.events} accentClass="ring-cyan-400/40" />
+              </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-pink-500/25 bg-pink-500/10 px-3.5 py-2 text-pink-200">
-                <span aria-hidden="true">🎤</span>
-                <span>{freeSpotsLoading ? '–' : monthCounts.freeSpots} Free Spots</span>
-              </span>
+              {/* Free Spots Pill + Avatare */}
+              <div className="flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={() => onSelectFilter?.('freeSpots')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-pink-500/25 bg-pink-500/10 px-3.5 py-2 text-pink-200 transition hover:bg-pink-500/20 cursor-pointer"
+                >
+                  <span aria-hidden="true">🎤</span>
+                  <span>{freeSpotsLoading ? '–' : monthCounts.freeSpots} Free Spots</span>
+                </button>
+                <AvatarStack items={monthAvatars?.freeSpots} accentClass="ring-pink-400/40" />
+              </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-emerald-200">
-                <span aria-hidden="true">🗳</span>
-                <span>{eventsLoading ? '–' : monthCounts.votings} Voting{monthCounts.votings === 1 ? '' : 's'}</span>
-              </span>
+              {/* Votings Pill + Avatare */}
+              <div className="flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={() => onSelectFilter?.('voting')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-emerald-200 transition hover:bg-emerald-500/20 cursor-pointer"
+                >
+                  <span aria-hidden="true">🗳</span>
+                  <span>{eventsLoading ? '–' : monthCounts.votings} Voting{monthCounts.votings === 1 ? '' : 's'}</span>
+                </button>
+                <AvatarStack items={monthAvatars?.votings} accentClass="ring-emerald-400/40" />
+              </div>
 
               {privateStatus === 'error' ? (
                 <button
@@ -127,7 +202,7 @@ export function CalendarHeader({ monthCounts, eventsLoading, freeSpotsLoading, p
 export function CalendarFilters({
   activeFilter, setActiveFilter, baseLocation, setBaseLocation,
   searchRadius, setSearchRadius, isGuest, currentProfileType, setShowFreeSpotForm,
-  setShowVotingForm, setShowVotingOverview,
+  setShowVotingForm, setShowVotingOverview, setShowEventForm,
 }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-2.5 mb-4 shadow-xl flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5 overflow-x-auto">
@@ -135,6 +210,7 @@ export function CalendarFilters({
       <div className="flex items-center gap-2 shrink-0">
         {FILTERS.map((filter) => {
           const hasPlus =
+            (filter.id === 'events' && !isGuest) ||
             (filter.id === 'freeSpots' && !isGuest && currentProfileType === 'Location') ||
             (filter.id === 'voting' && !isGuest && ['Veranstalter', 'Location'].includes(currentProfileType));
 
@@ -153,6 +229,18 @@ export function CalendarFilters({
                 <span className="mr-1.5">{filter.icon}</span>
                 {filter.label}
               </button>
+
+              {filter.id === 'events' && !isGuest && (
+                <button
+                  type="button"
+                  aria-label="Neues Event erstellen"
+                  title="Neues Event erstellen"
+                  onClick={() => setShowEventForm(true)}
+                  className="absolute bottom-1.5 right-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-cyan-400/40 bg-cyan-500/20 text-cyan-200 transition hover:bg-cyan-500/35 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              )}
 
               {filter.id === 'freeSpots' && !isGuest && currentProfileType === 'Location' && (
                 <button

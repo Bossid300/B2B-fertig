@@ -666,7 +666,7 @@ export default function WorkspaceVoting({
       </aside>
       {editing && createPortal(
         <div className="fixed inset-0 z-[10003] flex items-center justify-center bg-black/80 p-3 sm:p-6">
-          <div role="dialog" aria-modal="true" aria-label="Voting bearbeiten" className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-700 bg-[#030816]">
+          <div role="dialog" aria-modal="true" aria-label="Voting bearbeiten" className="w-full max-w-4xl">
             <VotingCreatePage
               isModal
               isWorkspace

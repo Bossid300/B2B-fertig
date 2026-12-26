@@ -218,6 +218,11 @@ function GigsdaApp() {
   const [hasPendingRequests, setHasPendingRequests] = useState(false);
   const [eventLinkError, setEventLinkError] = useState('');
   const checkPendingRequests = async () => {
+    if (localStorage.getItem('gigsda_logged_in') !== 'true') {
+      setHasPendingRequests(false);
+      return;
+    }
+
     try {
       const dbRequests =
         await getCrewRequests({ includeVotingInvitations: true });
@@ -1121,7 +1126,17 @@ useEffect(() => {
         {/* ========================================================================= */}
         {/* MAIN ROUTER PORT                                                          */}
         {/* ========================================================================= */}
-        <main className={`w-full ${isStandaloneSheetRoute || isPortfolioPrintRoute || view === 'flyerPrint' ? '' : 'pt-13'} min-h-screen bg-[#070913] text-white`}>
+        <main
+          className={`w-full ${isStandaloneSheetRoute || isPortfolioPrintRoute || view === 'flyerPrint' ? '' : 'pt-13'} min-h-screen ${['radar', 'search', 'guestEvents'].includes(view) ? '' : 'bg-[#070913]'} text-white`}
+          style={['radar', 'search', 'guestEvents'].includes(view)
+            ? {
+                backgroundImage: "linear-gradient(rgba(7, 9, 19, 0.62), rgba(7, 9, 19, 0.78)), url('/background/map.jpg')",
+                backgroundPosition: 'center',
+                backgroundSize: 'cover',
+                backgroundAttachment: 'fixed',
+              }
+            : undefined}
+        >
           {eventLinkError && (
             <p role="alert" className="mx-auto max-w-4xl px-6 py-4 text-red-300">
               {eventLinkError}
@@ -1180,7 +1195,7 @@ useEffect(() => {
           )}
 
           {view === 'flyerPrint' && (
-            <FlyerPrintPage />
+            <FlyerPrintPage onBack={() => setView('whatIsGigsda')} />
           )}
           
           {/* 🎫 GAST-EVENTS ROUTE: SCHALTET DIE ÖFFENTLICHE EVENT-LISTE FREI */}
